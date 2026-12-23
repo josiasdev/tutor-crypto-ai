@@ -54,12 +54,25 @@ def get_styles(theme: str = "dark") -> str:
         padding-bottom: 2.5rem !important;
         max-width: 860px !important;
     }}
-    /* Mantém o header visível para permitir fechar/reabrir a sidebar */
+    /* Remove topbar vazia, mas mantém controles da sidebar */
     #MainMenu, footer {{
         visibility: hidden;
     }}
-    [data-testid="stAppDeployButton"], [data-testid="stDeployButton"] {{
+    [data-testid="stAppDeployButton"], [data-testid="stDeployButton"],
+    [data-testid="stStatusWidget"] {{
         display: none !important;
+    }}
+    [data-testid="stHeader"] {{
+        background: transparent !important;
+    }}
+    [data-testid="stToolbar"] {{
+        right: 1rem;
+    }}
+    [data-testid="stSidebarCollapsedControl"],
+    [data-testid="collapsedControl"] {{
+        display: flex !important;
+        visibility: visible !important;
+        z-index: 999999 !important;
     }}
     html, body, [class*="css"] {{
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
