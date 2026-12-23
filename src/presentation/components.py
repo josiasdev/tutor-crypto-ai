@@ -1,61 +1,21 @@
 import streamlit as st
-from typing import Callable, List
-from src.application.study_suggestions import get_initial_prompts, get_continuation_prompts
+from typing import Callable
 
-
-def render_top_meta_bar(nivel: str, api_online: bool) -> None:
-    """Exibe barra de status superior com metadados sem emojis."""
-    status_class = "badge-online" if api_online else "badge-offline"
-    status_text = "API Conectada" if api_online else "API Indisponível"
-
-    html = f"""
-    <div class="top-badge-container">
-        <div class="top-badge-item">
-            <strong>Tutor Crypto AI</strong> | Ambiente de Aprendizagem
-        </div>
-        <div class="top-badge-item">
-            <span>Perfil: <strong>{nivel}</strong></span>
-            <span>|</span>
-            <span class="badge-indicator {status_class}"></span>
-            <span>{status_text}</span>
-        </div>
-    </div>
-    """
-    st.markdown(html, unsafe_allow_html=True)
-
-
-def render_welcome_and_quick_prompts(on_select_prompt: Callable[[str], None]) -> None:
-    """Exibe mensagem de recepção e cards iniciais de estudo (P0)."""
-    html = """
-    <div class="welcome-card">
-        <div class="welcome-title">O que vamos aprender hoje?</div>
-        <div class="welcome-subtitle">
-            Selecione uma das perguntas essenciais abaixo para iniciar seus estudos ou escreva sua dúvida no campo inferior.
-        </div>
-    </div>
-    """
-    st.markdown(html, unsafe_allow_html=True)
-
-    prompts = get_initial_prompts()
-    cols = st.columns(2)
-
-    for idx, item in enumerate(prompts):
-        col = cols[idx % 2]
-        with col:
-            rotulo = f"[{item['tema']}] {item['pergunta']}"
-            if st.button(rotulo, key=f"quick_prompt_{idx}", use_container_width=True):
-                on_select_prompt(item["pergunta"])
+from src.application.study_suggestions import get_continuation_prompts
 
 
 def render_continuation_options(
     pergunta: str, resposta: str, nivel: str, on_select_prompt: Callable[[str], None]
 ) -> None:
-    """Renderiza sugestões de aprofundamento e próximos passos (P1)."""
+    """Renderiza sugestões de aprofundamento e próximos passos."""
     sugestoes = get_continuation_prompts(pergunta, resposta, nivel)
     if not sugestoes:
         return
 
-    st.markdown('<div class="continuation-label">Próximos passos de estudo sugeridos</div>', unsafe_allow_html=True)
+    st.markdown(
+        '<div class="continuation-label">Próximos passos de estudo sugeridos</div>',
+        unsafe_allow_html=True,
+    )
     cols = st.columns(len(sugestoes))
 
     for idx, prompt_texto in enumerate(sugestoes):
@@ -66,7 +26,7 @@ def render_continuation_options(
 
 def render_about_page() -> None:
     """Exibe painel institucional do projeto acadêmico."""
-    st.markdown("### Sobre o Projeto Acadêmico")
+    st.markdown("### Sobre o Projeto")
     st.markdown(
         """
 Este sistema é parte do Trabalho de Conclusão de Curso (TCC) em **Engenharia de Software** pela **Universidade Federal do Ceará (UFC - Campus Quixadá)**.

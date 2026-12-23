@@ -1,107 +1,116 @@
-def get_clean_styles() -> str:
-    """Retorna estilos CSS para eliminar estética padrão e aplicar design acadêmico/sóbrio."""
-    return """
+def get_styles(theme: str = "dark") -> str:
+    """Retorna estilos CSS para o tema claro/escuro com tom azul."""
+    if theme == "light":
+        palette = {
+            "bg": "#F4F8FF",
+            "bg2": "#FFFFFF",
+            "sidebar": "#EAF1FB",
+            "text": "#0F172A",
+            "muted": "#475569",
+            "border": "#D6E3F5",
+            "accent": "#2563EB",
+            "accent_soft": "#DBEAFE",
+            "bubble_user": "#EFF6FF",
+            "bubble_assistant": "#FFFFFF",
+            "input_bg": "#FFFFFF",
+        }
+    else:
+        palette = {
+            "bg": "#0B1220",
+            "bg2": "#111B2E",
+            "sidebar": "#0A1020",
+            "text": "#E6EDF7",
+            "muted": "#9FB0C9",
+            "border": "#1F2F4A",
+            "accent": "#3B82F6",
+            "accent_soft": "#172A46",
+            "bubble_user": "#13233D",
+            "bubble_assistant": "#111B2E",
+            "input_bg": "#111B2E",
+        }
+
+    p = palette
+    return f"""
     <style>
-    /* Remove padding superior desnecessário e cabeçalho padrão */
-    .block-container {
+    .stApp {{
+        background-color: {p["bg"]};
+        color: {p["text"]};
+    }}
+    [data-testid="stSidebar"] {{
+        background-color: {p["sidebar"]};
+        border-right: 1px solid {p["border"]};
+    }}
+    [data-testid="stSidebar"] * {{
+        color: {p["text"]};
+    }}
+    .block-container {{
         padding-top: 2rem !important;
-        padding-bottom: 3rem !important;
+        padding-bottom: 2.5rem !important;
         max-width: 860px !important;
-    }
-
-    #MainMenu, footer, header {
+    }}
+    /* Mantém o header visível para permitir fechar/reabrir a sidebar */
+    #MainMenu, footer {{
         visibility: hidden;
-    }
-
-    /* Tipografia institucional limpa */
-    html, body, [class*="css"] {
+    }}
+    html, body, [class*="css"] {{
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-        color: #0F172A;
-    }
-
-    /* Divisores customizados sutis sem traços múltiplos */
-    .academic-divider {
+        color: {p["text"]};
+    }}
+    .app-title {{
+        font-size: 2.2rem;
+        font-weight: 700;
+        color: {p["text"]};
+        margin-bottom: 0.25rem;
+        line-height: 1.2;
+    }}
+    .app-subtitle {{
+        font-size: 1rem;
+        color: {p["muted"]};
+        margin-bottom: 1.5rem;
+        line-height: 1.5;
+    }}
+    .academic-divider {{
         height: 1px;
-        background: #E2E8F0;
-        margin: 1.5rem 0;
+        background: {p["border"]};
+        margin: 1rem 0;
         border: none;
-    }
-
-    /* Painel superior com metadados */
-    .top-badge-container {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        padding: 0.6rem 0.9rem;
-        background: #FFFFFF;
-        border: 1px solid #E2E8F0;
-        border-radius: 6px;
-        margin-bottom: 1.5rem;
-        font-size: 0.85rem;
-        color: #64748B;
-    }
-
-    .top-badge-item {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.4rem;
-    }
-
-    .badge-indicator {
-        width: 8px;
-        height: 8px;
-        border-radius: 50%;
-        display: inline-block;
-    }
-
-    .badge-online {
-        background-color: #14B8A6;
-    }
-
-    .badge-offline {
-        background-color: #DC2626;
-    }
-
-    /* Painel de boas-vindas acolhedor e sóbrio */
-    .welcome-card {
-        background: #FFFFFF;
-        border: 1px solid #E2E8F0;
-        border-radius: 8px;
-        padding: 1.25rem 1.5rem;
-        margin-bottom: 1.5rem;
-    }
-
-    .welcome-title {
-        font-size: 1.2rem;
-        font-weight: 600;
-        color: #0F172A;
-        margin-bottom: 0.3rem;
-    }
-
-    .welcome-subtitle {
-        font-size: 0.92rem;
-        color: #64748B;
-        line-height: 1.4;
-    }
-
-    /* Estilização de chips de continuidade */
-    .continuation-label {
+    }}
+    .continuation-label {{
         font-size: 0.82rem;
         font-weight: 600;
         text-transform: uppercase;
         letter-spacing: 0.05em;
-        color: #64748B;
+        color: {p["muted"]};
         margin-top: 1rem;
         margin-bottom: 0.5rem;
-    }
-
-    /* Ajuste fino dos balões de chat nativos */
-    div[data-testid="stChatMessage"] {
-        background: #FFFFFF;
-        border: 1px solid #E2E8F0;
-        border-radius: 8px;
+    }}
+    div[data-testid="stChatMessage"] {{
+        background: {p["bubble_assistant"]};
+        border: 1px solid {p["border"]};
+        border-radius: 10px;
         padding: 1rem;
         margin-bottom: 0.8rem;
-    }
+    }}
+    div[data-testid="stChatInput"] textarea {{
+        background-color: {p["input_bg"]} !important;
+        color: {p["text"]} !important;
+        border-color: {p["border"]} !important;
+    }}
+    div[data-testid="stChatInput"] {{
+        border-color: {p["border"]} !important;
+    }}
+    .stButton > button {{
+        border: 1px solid {p["border"]};
+        color: {p["text"]};
+        background: {p["bg2"]};
+    }}
+    .stButton > button:hover {{
+        border-color: {p["accent"]};
+        color: {p["accent"]};
+    }}
+    /* Acento azul nos controles de radio/seleção */
+    div[role="radiogroup"] label[data-checked="true"] span {{
+        color: {p["accent"]} !important;
+    }}
     </style>
     """
