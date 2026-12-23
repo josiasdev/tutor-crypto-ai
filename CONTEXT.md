@@ -15,7 +15,7 @@ O projeto Tutor Crypto AI é um Sistema Tutor Inteligente (ITS) baseado em Agent
 ## Arquitetura e Responsabilidades das Camadas
 O sistema adota princípios de Clean Architecture, dividindo o código em camadas:
 
-- `app.py` (Apresentação Web): Interface Streamlit. Permite selecionar perfil (`Iniciante` ou `Avançado`), modo (`Explicacao Direta` ou `Modo Socratico`), visualizar histórico, consultar fontes e enviar feedback.
+- `app.py` (Apresentação Web): Interface Streamlit com tema claro/escuro nativo (tom azul) e textos em português do Brasil. Permite selecionar perfil (`Iniciante` ou `Avançado`), modo (`Explicação Direta` ou `Modo Socrático`), navegar entre Tutor, Trilha de Aprendizagem e Sobre o Projeto, visualizar histórico, consultar fontes e enviar feedback. Ao clicar em "Estudar este módulo" na trilha, a navegação retorna automaticamente para a aba Tutor com a pergunta pronta.
 - `main.py` (API REST): Expõe endpoints de chat, sessões, feedback, auth/token e health.
 - `src/application/` (Aplicação): DTOs (`dtos.py`), casos de uso (`use_cases.py`) e porta de persistência (`ports.py`).
 - `src/infrastructure/` (Infraestrutura):
