@@ -1,8 +1,10 @@
+fastapi
+uvicorn
+pydantic
+requests
+streamlit
 langchain-chroma
 langchain-ollama
 langchain-text-splitters
 langchain-community
 pypdf
-fastapi
-uvicorn
-requests
