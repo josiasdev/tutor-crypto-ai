@@ -116,7 +116,12 @@ source venv/bin/activate  # No Windows use: venv\Scripts\activate
 
 # Instalar as dependências do projeto
 pip install -r requirements.txt
+
+# (Opcional) configurar variaveis de ambiente
+cp .env.example .env
 ```
+
+Variaveis principais (ver `.env.example`): `API_BASE_URL`, `OLLAMA_BASE_URL`, `LLM_MODEL`, `EMBEDDING_MODEL`, `RAG_TOP_K`, `RAG_SCORE_THRESHOLD`, `SQLITE_DB_PATH`, `JWT_SECRET_KEY`.
 
 ### 2. Construir a Base de Conhecimento
 
