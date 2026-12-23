@@ -52,6 +52,9 @@ def get_styles(theme: str = "dark") -> str:
     #MainMenu, footer {{
         visibility: hidden;
     }}
+    [data-testid="stAppDeployButton"], [data-testid="stDeployButton"] {{
+        display: none !important;
+    }}
     html, body, [class*="css"] {{
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
         color: {p["text"]};
