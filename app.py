@@ -92,6 +92,13 @@ def submit_prompt(prompt_text: str):
     st.rerun()
 
 
+def start_module_study(prompt_text: str):
+    """Leva automaticamente para a aba Tutor com a pergunta do módulo pronta."""
+    st.session_state.pending_prompt = prompt_text
+    st.session_state["nav_view"] = "Tutor"
+    st.rerun()
+
+
 # --- ESTADO DA SESSAO ---
 if "messages" not in st.session_state:
     st.session_state.messages = []
@@ -115,38 +122,39 @@ with st.sidebar:
     st.caption("UFC - Campus Quixada")
 
     st.markdown('<div class="academic-divider"></div>', unsafe_allow_html=True)
-    st.markdown("### Navegacao")
+    st.markdown("### Navegação")
     menu_selecionado = st.radio(
         "Ir para:",
         ("Tutor", "Trilha de Aprendizagem", "Sobre o Projeto"),
         label_visibility="collapsed",
+        key="nav_view",
     )
 
     st.markdown('<div class="academic-divider"></div>', unsafe_allow_html=True)
-    st.header("Configuracoes de Tutoria")
+    st.header("Configurações de Tutoria")
 
     nivel_selecionado = st.radio(
-        "Nivel de proficiencia:",
+        "Nível de proficiência:",
         ("Iniciante", "Avançado"),
         help="Iniciante: linguagem acessivel e analogias. Avancado: termos tecnicos e detalhes de arquitetura.",
     )
 
     modo_selecionado = st.radio(
         "Modo de estudo:",
-        ("Explicacao Direta", "Modo Socratico"),
-        help="Explicacao Direta: resposta objetiva. Modo Socratico: encerra com uma pergunta reflexiva.",
+        ("Explicação Direta", "Modo Socrático"),
+        help="Explicação Direta: resposta objetiva. Modo Socrático: encerra com uma pergunta reflexiva.",
     )
-    mode_api = "Socrático" if modo_selecionado == "Modo Socratico" else "Explicativo"
+    mode_api = "Socrático" if modo_selecionado == "Modo Socrático" else "Explicativo"
 
     st.markdown('<div class="academic-divider"></div>', unsafe_allow_html=True)
     st.markdown("### Trilha de Estudo")
     st.markdown("**01. Tecnologia Blockchain**")
-    if st.button("O que e um Smart Contract?", width="stretch", key="trilha_sc"):
+    if st.button("O que é um Smart Contract?", width="stretch", key="trilha_sc"):
         submit_prompt("O que e um Smart Contract?")
-    if st.button("Diferenca entre Proof of Work e Proof of Stake", width="stretch", key="trilha_pos"):
-        submit_prompt("Qual a diferenca entre Proof of Work e Proof of Stake?")
+    if st.button("Diferença entre Proof of Work e Proof of Stake", width="stretch", key="trilha_pos"):
+        submit_prompt("Qual a diferença entre Proof of Work e Proof of Stake?")
     st.markdown("**02. Criptomoedas**")
-    if st.button("Chave publica e chave privada na carteira", width="stretch", key="trilha_chaves"):
+    if st.button("Chave pública e chave privada na carteira", width="stretch", key="trilha_chaves"):
         submit_prompt("Para que servem a chave publica e a chave privada em uma carteira?")
     if st.button("Como funciona o modelo UTXO no Bitcoin", width="stretch", key="trilha_utxo"):
         submit_prompt("Como funciona o modelo UTXO no Bitcoin?")
@@ -161,9 +169,9 @@ with st.sidebar:
         chroma = health.get("chroma", {})
         st.caption(f"Base vetorial: {'ok' if chroma.get('exists') else 'nao encontrada'}")
     else:
-        st.caption("API: indisponivel")
+        st.caption("API: indisponível")
 
-    st.info("Este tutor nao fornece recomendacoes financeiras.", icon=":material/info:")
+    st.info("Este tutor não fornece recomendações financeiras.", icon=":material/info:")
 
     st.markdown('<div class="academic-divider"></div>', unsafe_allow_html=True)
     if st.button("Nova Conversa", width="stretch"):
@@ -188,7 +196,7 @@ st.markdown(get_styles(theme_type), unsafe_allow_html=True)
 def render_header():
     st.markdown('<div class="app-title">Tutor IA: Criptomoedas e Tecnologia Blockchain</div>', unsafe_allow_html=True)
     st.markdown(
-        '<div class="app-subtitle">Faca perguntas sobre os documentos da base de conhecimento e veja a IA adaptar a didatica ao seu nivel.</div>',
+        '<div class="app-subtitle">Blockchain e criptomoedas explicadas na medida da sua dúvida.</div>',
         unsafe_allow_html=True,
     )
 
@@ -205,7 +213,7 @@ def render_sources_and_feedback(msg, idx: int):
         else:
             for src in sources:
                 file_name = src.get("file", "Documento")
-                axis = src.get("axis") or "Eixo nao informado"
+                axis = src.get("axis") or "Eixo não informado"
                 page = src.get("page")
                 page_txt = f", pagina {page}" if page is not None else ""
                 st.write(f"- {file_name} ({axis}{page_txt})")
@@ -229,7 +237,7 @@ if menu_selecionado == "Sobre o Projeto":
 
 elif menu_selecionado == "Trilha de Aprendizagem":
     render_header()
-    render_learning_path_page(on_select_prompt=submit_prompt)
+    render_learning_path_page(on_select_prompt=start_module_study)
 
 else:
     render_header()
@@ -240,8 +248,8 @@ else:
             <div class="welcome-card">
                 <div class="welcome-title">Bem-vindo ao tutor</div>
                 <div class="welcome-subtitle">
-                    Escolha uma pergunta na trilha lateral ou digite sua duvida abaixo.
-                    Eixos tematicos: <strong>01. Tecnologia Blockchain</strong> e <strong>02. Criptomoedas</strong>.
+                    Escolha uma pergunta na trilha lateral ou digite sua dúvida abaixo.
+                    Eixos temáticos: <strong>01. Tecnologia Blockchain</strong> e <strong>02. Criptomoedas</strong>.
                 </div>
             </div>
             """,
