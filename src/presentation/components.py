@@ -20,7 +20,7 @@ def render_continuation_options(
 
     for idx, prompt_texto in enumerate(sugestoes):
         with cols[idx]:
-            if st.button(prompt_texto, key=f"cont_prompt_{idx}", use_container_width=True):
+            if st.button(prompt_texto, key=f"cont_prompt_{idx}", width="stretch"):
                 on_select_prompt(prompt_texto)
 
 

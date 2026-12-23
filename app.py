@@ -97,8 +97,6 @@ if "messages" not in st.session_state:
     st.session_state.messages = []
 if "pending_prompt" not in st.session_state:
     st.session_state.pending_prompt = None
-if "theme" not in st.session_state:
-    st.session_state.theme = "dark"
 if "history_loaded" not in st.session_state:
     st.session_state.history_loaded = False
 
@@ -140,9 +138,6 @@ with st.sidebar:
     )
     mode_api = "Socrático" if modo_selecionado == "Modo Socratico" else "Explicativo"
 
-    tema_escuro = st.toggle("Modo escuro", value=(st.session_state.theme == "dark"))
-    st.session_state.theme = "dark" if tema_escuro else "light"
-
     st.markdown('<div class="academic-divider"></div>', unsafe_allow_html=True)
     st.markdown("### Trilha de Estudo")
     st.markdown("**01. Tecnologia Blockchain**")
@@ -180,7 +175,14 @@ with st.sidebar:
         st.query_params["session_id"] = st.session_state.session_id
         st.rerun()
 
-st.markdown(get_styles(st.session_state.theme), unsafe_allow_html=True)
+# Aplica CSS minimo; cores base seguem o tema nativo do Streamlit (claro/escuro).
+theme_type = "dark"
+try:
+    if st.context.theme and st.context.theme.type:
+        theme_type = st.context.theme.type
+except Exception:
+    theme_type = "dark"
+st.markdown(get_styles(theme_type), unsafe_allow_html=True)
 
 # --- AREA PRINCIPAL ---
 def render_header():

@@ -1,10 +1,26 @@
 [theme]
-base = "dark"
-primaryColor = "#3B82F6"
+primaryColor = "#2563EB"
+font = "sans serif"
+baseRadius = "medium"
+showWidgetBorder = true
+
+[theme.light]
+backgroundColor = "#F4F8FF"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#0F172A"
+borderColor = "#D6E3F5"
+linkColor = "#2563EB"
+secondaryColor = "#EAF1FB"
+dataframeHeaderBackgroundColor = "#EAF1FB"
+
+[theme.dark]
 backgroundColor = "#0B1220"
 secondaryBackgroundColor = "#111B2E"
 textColor = "#E6EDF7"
-font = "sans serif"
+borderColor = "#1F2F4A"
+linkColor = "#60A5FA"
+secondaryColor = "#172A46"
+dataframeHeaderBackgroundColor = "#172A46"
 
 [client]
 showErrorDetails = false
