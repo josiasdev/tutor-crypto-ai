@@ -69,6 +69,24 @@ def get_styles(theme: str = "dark") -> str:
         margin-bottom: 1.5rem;
         line-height: 1.5;
     }}
+    .welcome-card {{
+        background: {p["bg2"]};
+        border: 1px solid {p["border"]};
+        border-radius: 10px;
+        padding: 1.25rem 1.5rem;
+        margin-bottom: 1.5rem;
+    }}
+    .welcome-title {{
+        font-size: 1.1rem;
+        font-weight: 600;
+        color: {p["text"]};
+        margin-bottom: 0.35rem;
+    }}
+    .welcome-subtitle {{
+        font-size: 0.95rem;
+        color: {p["muted"]};
+        line-height: 1.5;
+    }}
     .academic-divider {{
         height: 1px;
         background: {p["border"]};

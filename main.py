@@ -1,33 +1,142 @@
-from fastapi import FastAPI, Depends, HTTPException
-from pydantic import ValidationError
-from src.application.dtos import ChatRequest, ChatResponse
-from src.application.use_cases import ChatTutorUseCase
-from src.infrastructure.rag_service import TutorRAGService
+import os
+import uuid
+from pathlib import Path
+from typing import Optional
 
-# Inicializa a aplicação
+import requests as http_requests
+from fastapi import Depends, FastAPI, HTTPException
+from pydantic import BaseModel
+
+from src.application.dtos import ChatRequest, ChatResponse, FeedbackRequest, FeedbackResponse, SessionHistoryResponse
+from src.application.use_cases import ChatTutorUseCase
+from src.infrastructure.persistence.session_repository import SQLiteChatHistoryRepository
+from src.infrastructure.rag_service import TutorRAGService
+from src.presentation.auth import create_session_token, get_optional_session_token
+
 app = FastAPI(
-    title="API Tutor IA - Criptomoedas e Blockchain",
-    description="API do agente educacional para adaptar o ensino de Web3.",
-    version="1.0.0"
+    title="API Tutor IA - Criptomoedas e Tecnologia Blockchain",
+    description="API do agente educacional para apoiar o ensino de Criptomoedas e Tecnologia Blockchain.",
+    version="2.0.0",
 )
 
-# Instância única (Singleton) do serviço para não recarregar o LLM a cada requisição
 rag_service_instance = TutorRAGService()
+history_repository = SQLiteChatHistoryRepository()
+
 
 def get_chat_use_case():
-    return ChatTutorUseCase(rag_service=rag_service_instance)
+    return ChatTutorUseCase(rag_service=rag_service_instance, history_repository=history_repository)
+
+
+class AuthTokenRequest(BaseModel):
+    session_id: Optional[str] = None
+
 
 @app.post("/api/v1/chat", response_model=ChatResponse)
 async def chat_com_tutor(
-    request: ChatRequest, 
-    use_case: ChatTutorUseCase = Depends(get_chat_use_case)
+    request: ChatRequest,
+    use_case: ChatTutorUseCase = Depends(get_chat_use_case),
+    _token_payload: Optional[dict] = Depends(get_optional_session_token),
 ):
     try:
         resultado = use_case.executar(request)
         return resultado
+    except HTTPException:
+        raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        message = str(e)
+        lower = message.lower()
+        if "connect" in lower or "connection" in lower or "timeout" in lower or "ollama" in lower:
+            raise HTTPException(
+                status_code=503,
+                detail="Servico de IA indisponivel no momento. Verifique se o Ollama esta em execucao e tente novamente.",
+            )
+        raise HTTPException(status_code=500, detail=f"Erro interno ao processar a solicitacao: {message}")
+
+
+@app.get("/api/v1/sessions/{session_id}/messages", response_model=SessionHistoryResponse)
+def get_session_messages(
+    session_id: str,
+    _token_payload: Optional[dict] = Depends(get_optional_session_token),
+):
+    messages = history_repository.get_messages(session_id)
+    return {"session_id": session_id, "messages": messages}
+
+
+@app.delete("/api/v1/sessions/{session_id}")
+def delete_session(
+    session_id: str,
+    _token_payload: Optional[dict] = Depends(get_optional_session_token),
+):
+    history_repository.clear_session(session_id)
+    return {"status": "ok", "session_id": session_id, "mensagem": "Sessao removida com sucesso."}
+
+
+@app.post("/api/v1/feedback", response_model=FeedbackResponse)
+def post_feedback(
+    request: FeedbackRequest,
+    _token_payload: Optional[dict] = Depends(get_optional_session_token),
+):
+    message_id = request.message_id
+    if message_id is None:
+        message_id = history_repository.get_last_message_id(request.session_id)
+    feedback_id = history_repository.save_feedback(
+        session_id=request.session_id,
+        message_id=message_id,
+        rating=request.rating,
+        comment=request.comment,
+    )
+    return {"status": "ok", "feedback_id": feedback_id}
+
+
+@app.post("/api/v1/auth/token")
+def create_token(payload: AuthTokenRequest):
+    session_id = payload.session_id or str(uuid.uuid4())
+    token = create_session_token(session_id=session_id)
+    return {"session_id": session_id, "access_token": token, "token_type": "bearer"}
+
 
 @app.get("/health")
 def health_check():
-    return {"status": "ok", "mensagem": "API do Tutor IA está online."}
+    chroma_path = Path(os.getenv("CHROMA_PATH", "crypto_db"))
+    chroma_exists = chroma_path.exists()
+    chroma_files = []
+    if chroma_exists:
+        try:
+            chroma_files = [p.name for p in chroma_path.iterdir() if p.is_file()]
+        except Exception:
+            chroma_files = []
+
+    # Contagem simples de documentos no diretorio de dados
+    data_path = Path("data")
+    pdf_count = len(list(data_path.rglob("*.pdf"))) if data_path.exists() else 0
+
+    ollama_url = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/")
+    ollama_ok = False
+    ollama_detail = "Nao verificado"
+    try:
+        resp = http_requests.get(f"{ollama_url}/api/tags", timeout=2)
+        ollama_ok = resp.status_code == 200
+        ollama_detail = "Conectado" if ollama_ok else f"Resposta HTTP {resp.status_code}"
+    except Exception as exc:
+        ollama_ok = False
+        ollama_detail = f"Indisponivel: {exc.__class__.__name__}"
+
+    status = "ok" if chroma_exists else "degraded"
+    return {
+        "status": status,
+        "mensagem": "API do Tutor IA esta online.",
+        "api": "online",
+        "chroma": {
+            "exists": chroma_exists,
+            "path": str(chroma_path),
+            "files": len(chroma_files),
+        },
+        "documents": {
+            "pdf_count": pdf_count,
+        },
+        "ollama": {
+            "connected": ollama_ok,
+            "base_url": ollama_url,
+            "detail": ollama_detail,
+        },
+    }

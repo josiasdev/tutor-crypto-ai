@@ -1,0 +1,132 @@
+import json
+import os
+import sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import List, Dict, Any, Optional
+
+
+class SQLiteChatHistoryRepository:
+    def __init__(self, db_path: str = None):
+        default_path = os.getenv("SQLITE_DB_PATH", "data/tutor_sessions.db")
+        self.db_path = str(db_path or default_path)
+        Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
+        self._init_db()
+
+    def _connect(self):
+        conn = sqlite3.connect(self.db_path, check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        return conn
+
+    def _init_db(self):
+        with self._connect() as conn:
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS messages (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    session_id TEXT NOT NULL,
+                    pergunta TEXT NOT NULL,
+                    resposta TEXT NOT NULL,
+                    nivel TEXT NOT NULL,
+                    mode TEXT NOT NULL,
+                    grounded INTEGER NOT NULL DEFAULT 0,
+                    sources_json TEXT NOT NULL DEFAULT '[]',
+                    feedback TEXT,
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS feedback (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    session_id TEXT NOT NULL,
+                    message_id INTEGER,
+                    rating TEXT NOT NULL,
+                    comment TEXT,
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id, id)")
+            conn.commit()
+
+    def save_message(self, session_id: str, pergunta: str, resposta: str, nivel: str, mode: str, grounded: bool, sources: List[Dict[str, Any]]) -> int:
+        created_at = datetime.now(timezone.utc).isoformat()
+        sources_json = json.dumps(sources or [], ensure_ascii=False)
+        with self._connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO messages (session_id, pergunta, resposta, nivel, mode, grounded, sources_json, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (session_id, pergunta, resposta, nivel, mode, 1 if grounded else 0, sources_json, created_at),
+            )
+            conn.commit()
+            return int(cur.lastrowid)
+
+    def get_messages(self, session_id: str) -> List[Dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, session_id, pergunta, resposta, nivel, mode, grounded, sources_json, feedback, created_at
+                FROM messages
+                WHERE session_id = ?
+                ORDER BY id ASC
+                """,
+                (session_id,),
+            ).fetchall()
+
+        messages = []
+        for row in rows:
+            try:
+                sources = json.loads(row["sources_json"] or "[]")
+            except Exception:
+                sources = []
+            messages.append({
+                "id": row["id"],
+                "session_id": row["session_id"],
+                "pergunta": row["pergunta"],
+                "resposta": row["resposta"],
+                "nivel": row["nivel"],
+                "mode": row["mode"],
+                "grounded": bool(row["grounded"]),
+                "sources": sources,
+                "feedback": row["feedback"],
+                "created_at": row["created_at"],
+            })
+        return messages
+
+    def clear_session(self, session_id: str) -> None:
+        with self._connect() as conn:
+            conn.execute("DELETE FROM messages WHERE session_id = ?", (session_id,))
+            conn.execute("DELETE FROM feedback WHERE session_id = ?", (session_id,))
+            conn.commit()
+
+    def save_feedback(self, session_id: str, message_id: Optional[int], rating: str, comment: Optional[str] = None) -> int:
+        created_at = datetime.now(timezone.utc).isoformat()
+        with self._connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO feedback (session_id, message_id, rating, comment, created_at)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (session_id, message_id, rating, comment, created_at),
+            )
+            if message_id is not None:
+                conn.execute("UPDATE messages SET feedback = ? WHERE id = ? AND session_id = ?", (rating, message_id, session_id))
+            conn.commit()
+            return int(cur.lastrowid)
+
+    def update_message_feedback(self, message_id: int, rating: str) -> None:
+        with self._connect() as conn:
+            conn.execute("UPDATE messages SET feedback = ? WHERE id = ?", (rating, message_id))
+            conn.commit()
+
+    def get_last_message_id(self, session_id: str) -> Optional[int]:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT id FROM messages WHERE session_id = ? ORDER BY id DESC LIMIT 1",
+                (session_id,),
+            ).fetchone()
+        return int(row["id"]) if row else None
