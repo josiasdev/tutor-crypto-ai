@@ -32,11 +32,12 @@ O sistema adapta dinamicamente a profundidade pedagógica das explicações (ent
 
 ## Funcionalidades Principais
 
-- **Ensino Adaptativo (Scaffolding Cognitivo):** O prompt de sistema ajusta o vocabulário e a densidade conceitual conforme o nível selecionado pelo estudante (analogias cotidianas no perfil Iniciante versus formalismo criptográfico e arquitetural no perfil Avançado).
-- **Base de Conhecimento Curada (RAG):** Recuperação semântica (`Top-k = 3`) restrita a materiais técnicos e acadêmicos em português do Brasil, mitigando alucinações factuais. O corpus completo é auditável no Google Drive (veja a seção [Base Documental](#base-documental-corpus-rag)).
-- **Backend Desacoplado:** API REST construída com FastAPI, separando regras de negócio, controle de sessão via JWT e serviços de inferência.
-- **Interface Web Iterativa:** Frontend desenvolvido em Streamlit com seleção dinâmica de perfil, histórico de conversas por sessão e navegação orientada aos eixos de Criptomoedas e Blockchain.
-- **Privacidade e Execução Local:** Inferência local via Ollama utilizando Llama 3 (8B) e Nomic Embed Text, sem envio de dados acadêmicos para APIs proprietárias externas.
+- **Ensino Adaptativo (Scaffolding Cognitivo):** O prompt de sistema ajusta o vocabulário e a densidade conceitual conforme o nível selecionado pelo estudante (analogias cotidianas no perfil Iniciante versus formalismo criptográfico e arquitetural no perfil Avançado) e o modo de estudo escolhido (Explicação Direta ou Modo Socrático, que encerra com uma pergunta reflexiva).
+- **Base de Conhecimento Curada (RAG) com limiar de relevância:** Recuperação semântica com escore de relevância (`RAG_TOP_K` por padrão 3 e `RAG_SCORE_THRESHOLD` configurável) restrita a materiais técnicos e acadêmicos em português do Brasil. Quando nenhum trecho atinge o limiar, o sistema devolve uma recusa pedagógica determinística sem consultar o LLM, mitigando alucinações factuais. Cada resposta retorna `grounded` e a lista `sources` (arquivo, eixo, página e escore). O corpus completo é auditável no Google Drive (veja a seção [Base Documental](#base-documental-corpus-rag)).
+- **Backend Desacoplado:** API REST construída com FastAPI, separando regras de negócio, persistência de histórico (SQLite) e serviços de inferência, com autenticação JWT leve opcional para controle de sessão.
+- **Histórico e Feedback de Sessão:** Persistência leve em SQLite por `session_id`, com endpoints para carregar/limpar o histórico e registrar avaliação simples (`util` / `nao_util`) das respostas.
+- **Interface Web Iterativa:** Frontend em Streamlit com navegação lateral (Tutor, Trilha de Aprendizagem, Sobre o Projeto), seleção de nível e modo, trilha de estudo com atalhos por eixo, indicador de ancoragem documental, fontes consultadas, feedback por resposta, tema claro/escuro nativo com tom azul e textos em português do Brasil.
+- **Privacidade e Execução Local:** Inferência local via Ollama utilizando Llama 3.1 (8B) e Nomic Embed Text, sem envio de dados acadêmicos para APIs proprietárias externas.
 
 ---
 
@@ -66,17 +67,20 @@ A base de código segue os princípios de Clean Architecture e SOLID, isolando o
 ```text
 tutor-crypto-ai/
 ├── src/
-│   ├── application/                 # Casos de uso (ChatTutorUseCase) e DTOs da API
+│   ├── application/                 # Casos de uso (ChatTutorUseCase), DTOs e porta de persistência (ports.py)
 │   ├── infrastructure/              # Orquestração LangChain (LCEL), ChromaDB e ingestão
-│   │   ├── document_loaders/        # Pipeline de extração, chunking e embeddings
-│   │   └── rag_service.py           # Serviço do agente tutor e prompt adaptativo
-│   └── presentation/                # Rotas FastAPI e middleware de autenticação JWT
+│   │   ├── document_loaders/        # Pipeline de extração, chunking e embeddings (ingest_data.py --rebuild)
+│   │   ├── persistence/             # Repositório SQLite de histórico e feedback
+│   │   └── rag_service.py           # Serviço do agente tutor, limiar de relevância e prompt adaptativo
+│   └── presentation/                # Componentes do Streamlit (components.py, styles.py) e JWT leve (auth.py)
 ├── data/                            # Cópia local do corpus (Drive: Corpus_RAG_Tutor_Blockchain_Criptomoedas_PTBR)
 │   ├── 01_Tecnologia_Blockchain/    # Fundamentos de blocos, consenso (PoW/PoS) e contratos
 │   └── 02_Criptomoedas/             # Criptografia assimétrica, carteiras e modelos UTXO/Contas
 ├── docs/                            # Documentação técnica e instrumentos da Fase 2
 │   └── avaliacao/                   # Questionário Escala Likert e protocolo empírico
-├── tests/                           # Testes de integração e casos de teste funcionais (CT-01..06)
+├── tests/                           # Testes unitários, funcionais (CT-01..06) e integração (marcador integration)
+├── .streamlit/config.toml           # Tema claro/escuro nativo do Streamlit (tom azul)
+├── .env.example                     # Modelo de variáveis de ambiente (copie para .env)
 ├── crypto_db/                       # Banco vetorial ChromaDB persistido localmente
 ├── app.py                           # Interface Web interativa (Streamlit)
 ├── main.py                          # Ponto de entrada da API REST (FastAPI)
@@ -117,20 +121,20 @@ source venv/bin/activate  # No Windows use: venv\Scripts\activate
 # Instalar as dependências do projeto
 pip install -r requirements.txt
 
-# (Opcional) configurar variaveis de ambiente
+# (Opcional) configurar variáveis de ambiente
 cp .env.example .env
 ```
 
-Variaveis principais (ver `.env.example`): `API_BASE_URL`, `OLLAMA_BASE_URL`, `LLM_MODEL`, `EMBEDDING_MODEL`, `RAG_TOP_K`, `RAG_SCORE_THRESHOLD`, `SQLITE_DB_PATH`, `JWT_SECRET_KEY`.
+Variáveis principais (ver `.env.example`): `API_BASE_URL`, `OLLAMA_BASE_URL`, `LLM_MODEL`, `EMBEDDING_MODEL`, `RAG_TOP_K`, `RAG_SCORE_THRESHOLD`, `SQLITE_DB_PATH`, `JWT_SECRET_KEY`.
 
 ### 2. Construir a Base de Conhecimento
 
 Baixe a pasta `Corpus_RAG_Tutor_Blockchain_Criptomoedas_PTBR` do Google Drive (link na seção [Base Documental](#base-documental-corpus-rag)) e coloque os PDFs dentro de `data/`, mantendo as subpastas `01_Tecnologia_Blockchain/` e `02_Criptomoedas/`. Em seguida, execute o script para ler os arquivos, gerar os fragmentos e as *embeddings*, e persistir tudo no banco vetorial:
 
 ```bash
-python src/infrastructure/document_loaders/ingest_data.py
+python src/infrastructure/document_loaders/ingest_data.py --rebuild
 ```
-O carregamento é recursivo (`PyPDFDirectoryLoader`), então as subpastas são lidas automaticamente. Isso criará a pasta `crypto_db/` contendo os dados vetorizados pelo ChromaDB.
+O carregamento é recursivo, então as subpastas `01_Tecnologia_Blockchain/` e `02_Criptomoedas/` são lidas automaticamente, cada chunk preserva os metadados `source`, `page` e `axis`, e arquivos corrompidos ou sem texto selecionável são ignorados com aviso. O parâmetro `--rebuild` apaga a pasta `crypto_db/` antes de indexar, evitando duplicação de chunks na reindexação. Ao final, o script imprime um resumo com arquivos processados, chunks gerados por eixo e o caminho persistido.
 
 ### 3. Rodar a Aplicação
 
@@ -149,6 +153,33 @@ Abra um novo terminal, ative o `venv` novamente, e execute:
 streamlit run app.py
 ```
 > *A interface interativa será aberta no seu navegador padrão em `http://localhost:8501`.*
+
+---
+
+## Endpoints da API
+
+| Método | Rota | Descrição |
+| --- | --- | --- |
+| POST | `/api/v1/chat` | Pergunta e resposta com `grounded`, `sources` e `session_id` |
+| GET | `/api/v1/sessions/{session_id}/messages` | Histórico da sessão |
+| DELETE | `/api/v1/sessions/{session_id}` | Limpa a sessão |
+| POST | `/api/v1/feedback` | Registra avaliação (`util` / `nao_util`) |
+| POST | `/api/v1/auth/token` | Gera token JWT leve de sessão (opcional) |
+| GET | `/health` | Status da API, base vetorial e conectividade com o Ollama |
+
+---
+
+## Testes
+
+A suíte é dividida em testes unitários (não exigem Ollama nem API ativa) e testes de integração (exigem API e Ollama rodando):
+
+```bash
+# Testes unitários
+pytest -m "not integration"
+
+# Testes de integração (CT-01 a CT-06, com Ollama e API ativos)
+pytest -m integration
+```
 
 ---
 
