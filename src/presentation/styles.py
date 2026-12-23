@@ -32,7 +32,13 @@ def get_styles(theme: str = "dark") -> str:
     p = palette
     return f"""
     <style>
-    .stApp {{
+    .stApp,
+    [data-testid="stAppViewContainer"],
+    [data-testid="stMain"],
+    [data-testid="stMainBlockContainer"],
+    [data-testid="stBottom"],
+    [data-testid="stBottomBlockContainer"],
+    [data-testid="stHeader"] {{
         background-color: {p["bg"]};
         color: {p["text"]};
     }}
@@ -58,6 +64,10 @@ def get_styles(theme: str = "dark") -> str:
     html, body, [class*="css"] {{
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
         color: {p["text"]};
+        background-color: {p["bg"]};
+    }}
+    [data-testid="stBottom"] > div {{
+        background-color: {p["bg"]} !important;
     }}
     .app-title {{
         font-size: 2.2rem;
