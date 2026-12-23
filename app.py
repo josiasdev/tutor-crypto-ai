@@ -25,9 +25,6 @@ if "messages" not in st.session_state:
 if "pending_prompt" not in st.session_state:
     st.session_state.pending_prompt = None
 
-if "theme" not in st.session_state:
-    st.session_state.theme = "dark"
-
 
 def submit_prompt(prompt_text: str):
     st.session_state.pending_prompt = prompt_text
@@ -52,17 +49,20 @@ with st.sidebar:
         help="Iniciante: linguagem acessível. Avançado: terminologia técnica e detalhes de arquitetura.",
     )
 
-    tema_escuro = st.toggle("Modo escuro", value=(st.session_state.theme == "dark"))
-    st.session_state.theme = "dark" if tema_escuro else "light"
-
     st.markdown('<div class="academic-divider"></div>', unsafe_allow_html=True)
-    if st.button("Limpar Histórico de Chat", use_container_width=True):
+    if st.button("Limpar Histórico de Chat", width="stretch"):
         st.session_state.messages = []
         st.session_state.pending_prompt = None
         st.rerun()
 
-# Aplica tema (claro/escuro) com tom azul
-st.markdown(get_styles(st.session_state.theme), unsafe_allow_html=True)
+# Aplica CSS minimo; cores base seguem o tema nativo do Streamlit (claro/escuro).
+theme_type = "dark"
+try:
+    if st.context.theme and st.context.theme.type:
+        theme_type = st.context.theme.type
+except Exception:
+    theme_type = "dark"
+st.markdown(get_styles(theme_type), unsafe_allow_html=True)
 
 # --- ÁREA PRINCIPAL ---
 if menu_selecionado == "Sobre o Projeto":
