@@ -34,6 +34,18 @@ THEMES: dict[str, dict[str, str]] = {
         "alert-border": "#2563EB",
         "alert-text": "#E6EDF7",
         "alert-icon": "#60A5FA",
+        "error-bg": "#B91C1C",
+        "error-border": "#F87171",
+        "error-text": "#FFFFFF",
+        "error-icon": "#FFFFFF",
+        "success-bg": "#15803D",
+        "success-border": "#4ADE80",
+        "success-text": "#FFFFFF",
+        "success-icon": "#FFFFFF",
+        "warning-bg": "#B45309",
+        "warning-border": "#FBBF24",
+        "warning-text": "#FFFFFF",
+        "warning-icon": "#FFFFFF",
     },
     "light": {
         "bg": "#F4F8FF",
@@ -61,6 +73,18 @@ THEMES: dict[str, dict[str, str]] = {
         "alert-border": "#2563EB",
         "alert-text": "#1E3A8A",
         "alert-icon": "#1D4ED8",
+        "error-bg": "#DC2626",
+        "error-border": "#B91C1C",
+        "error-text": "#FFFFFF",
+        "error-icon": "#FFFFFF",
+        "success-bg": "#16A34A",
+        "success-border": "#15803D",
+        "success-text": "#FFFFFF",
+        "success-icon": "#FFFFFF",
+        "warning-bg": "#D97706",
+        "warning-border": "#B45309",
+        "warning-text": "#FFFFFF",
+        "warning-icon": "#FFFFFF",
     },
 }
 
@@ -381,6 +405,54 @@ def get_styles(theme: str = "dark") -> str:
     [data-testid="stAlertDynamicIcon"] {{
         color: var(--ui-alert-icon) !important;
         fill: currentColor;
+    }}
+    /* Erro: vermelho com texto branco, visivel no claro e no escuro. */
+    [data-testid="stAlert"]:has([data-testid="stAlertContentError"]),
+    [data-testid="stAlert"]:has([data-baseweb="notification"][kind="negative"]) {{
+        background: var(--ui-error-bg) !important;
+        border-color: var(--ui-error-border) !important;
+        color: var(--ui-error-text) !important;
+    }}
+    [data-testid="stAlert"]:has([data-testid="stAlertContentError"]) :is(p, span, div, a, li, code),
+    [data-testid="stAlert"]:has([data-baseweb="notification"][kind="negative"]) :is(p, span, div, a, li, code) {{
+        color: var(--ui-error-text) !important;
+    }}
+    [data-testid="stAlert"]:has([data-testid="stAlertContentError"]) :is(svg, [data-testid^="stIcon"], [data-testid="stAlertDynamicIcon"]),
+    [data-testid="stAlert"]:has([data-baseweb="notification"][kind="negative"]) :is(svg, [data-testid^="stIcon"], [data-testid="stAlertDynamicIcon"]) {{
+        color: var(--ui-error-icon) !important;
+        fill: currentColor !important;
+    }}
+    /* Sucesso: verde com texto branco. */
+    [data-testid="stAlert"]:has([data-testid="stAlertContentSuccess"]),
+    [data-testid="stAlert"]:has([data-baseweb="notification"][kind="positive"]) {{
+        background: var(--ui-success-bg) !important;
+        border-color: var(--ui-success-border) !important;
+        color: var(--ui-success-text) !important;
+    }}
+    [data-testid="stAlert"]:has([data-testid="stAlertContentSuccess"]) :is(p, span, div, a, li, code),
+    [data-testid="stAlert"]:has([data-baseweb="notification"][kind="positive"]) :is(p, span, div, a, li, code) {{
+        color: var(--ui-success-text) !important;
+    }}
+    [data-testid="stAlert"]:has([data-testid="stAlertContentSuccess"]) :is(svg, [data-testid^="stIcon"], [data-testid="stAlertDynamicIcon"]),
+    [data-testid="stAlert"]:has([data-baseweb="notification"][kind="positive"]) :is(svg, [data-testid^="stIcon"], [data-testid="stAlertDynamicIcon"]) {{
+        color: var(--ui-success-icon) !important;
+        fill: currentColor !important;
+    }}
+    /* Aviso: contraste alto nos dois temas. */
+    [data-testid="stAlert"]:has([data-testid="stAlertContentWarning"]),
+    [data-testid="stAlert"]:has([data-baseweb="notification"][kind="warning"]) {{
+        background: var(--ui-warning-bg) !important;
+        border-color: var(--ui-warning-border) !important;
+        color: var(--ui-warning-text) !important;
+    }}
+    [data-testid="stAlert"]:has([data-testid="stAlertContentWarning"]) :is(p, span, div, a, li, code),
+    [data-testid="stAlert"]:has([data-baseweb="notification"][kind="warning"]) :is(p, span, div, a, li, code) {{
+        color: var(--ui-warning-text) !important;
+    }}
+    [data-testid="stAlert"]:has([data-testid="stAlertContentWarning"]) :is(svg, [data-testid^="stIcon"], [data-testid="stAlertDynamicIcon"]),
+    [data-testid="stAlert"]:has([data-baseweb="notification"][kind="warning"]) :is(svg, [data-testid^="stIcon"], [data-testid="stAlertDynamicIcon"]) {{
+        color: var(--ui-warning-icon) !important;
+        fill: currentColor !important;
     }}
 
     /* --- Avaliacao rapida (feedback) --- */
