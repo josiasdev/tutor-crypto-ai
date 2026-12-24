@@ -208,6 +208,10 @@ def _stream_from_api(payload: dict, holder: dict):
         holder["error"] = (
             "Serviço indisponível no momento. Verifique se a API FastAPI está em execução na porta 8000."
         )
+    except Exception as exc:
+        # Qualquer falha inesperada (decode, parsing, runtime) fica visível
+        # para o usuário em vez de cair na mensagem genérica do chamador.
+        holder["error"] = f"Falha ao receber a resposta em streaming ({type(exc).__name__}): {exc}"
 
 
 def submit_prompt(prompt_text: str):
@@ -496,8 +500,11 @@ else:
         with st.chat_message("assistant"):
             try:
                 texto_resposta = st.write_stream(_stream_from_api, payload, holder) or ""
-            except Exception:
-                holder.setdefault("error", "Falha ao receber a resposta em streaming.")
+            except Exception as exc:
+                holder.setdefault(
+                    "error",
+                    f"Falha ao receber a resposta em streaming ({type(exc).__name__}): {exc}",
+                )
                 texto_resposta = ""
 
             if holder.get("error"):
