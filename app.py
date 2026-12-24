@@ -327,7 +327,7 @@ with st.sidebar:
     st.markdown("### Navegação")
     menu_selecionado = st.radio(
         "Ir para:",
-        ("Tutor", "Trilha de Aprendizagem", "Sobre o Projeto"),
+        ("Tutor", "Trilha de Aprendizagem"),
         label_visibility="collapsed",
         key="nav_view",
     )
@@ -355,24 +355,6 @@ with st.sidebar:
         key="modo_escuro",
         help="Alterna entre a aparência escura e clara da interface.",
     )
-
-    st.markdown('<div class="academic-divider"></div>', unsafe_allow_html=True)
-    st.markdown("### Status")
-    health = _api_get(API_HEALTH_URL, timeout=1.5)
-    if health:
-        st.caption(f"API: {health.get('api', 'online')}")
-        ollama = health.get("ollama", {})
-        st.caption(f"Ollama: {'conectado' if ollama.get('connected') else 'indisponível'}")
-        chroma = health.get("chroma", {})
-        st.caption(f"Base vetorial: {'ok' if chroma.get('exists') else 'não encontrada'}")
-    else:
-        st.caption("API: indisponível")
-
-    st.info("Este tutor não fornece recomendações financeiras.", icon=":material/info:")
-
-    st.markdown('<div class="academic-divider"></div>', unsafe_allow_html=True)
-    st.caption("Tutor IA: Criptomoedas e Tecnologia Blockchain")
-    st.caption("UFC - Campus Quixadá")
 
 # Aplica o CSS da paleta escolhida pelo toggle "Modo escuro".
 theme_type = "dark" if st.session_state.modo_escuro else "light"
@@ -453,10 +435,7 @@ def render_sources_and_feedback(msg, idx: int):
     st.feedback("thumbs", key=f"fb_{idx}", on_change=_on_feedback, args=(msg, idx))
 
 
-if menu_selecionado == "Sobre o Projeto":
-    render_about_page()
-
-elif menu_selecionado == "Trilha de Aprendizagem":
+if menu_selecionado == "Trilha de Aprendizagem":
     render_learning_path_page(
         on_select_prompt=start_module_study,
         session_id=session_id,
