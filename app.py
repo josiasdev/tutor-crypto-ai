@@ -499,7 +499,7 @@ else:
         holder: dict = {}
         with st.chat_message("assistant"):
             try:
-                texto_resposta = st.write_stream(_stream_from_api, payload, holder) or ""
+                texto_resposta = st.write_stream(_stream_from_api(payload, holder)) or ""
             except Exception as exc:
                 holder.setdefault(
                     "error",
