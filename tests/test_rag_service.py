@@ -34,10 +34,12 @@ class TestRAGServiceUnit:
         assert service.chroma_path == "fake_crypto_db"
         assert hasattr(service, "rag_chain")
         assert hasattr(service, "gerar_resposta_com_fontes")
+        assert service.top_k == 3
+        assert service.retrieval_k == 12
         mock_embeddings.assert_called_once()
         mock_chroma.assert_called_once()
         mock_chroma.return_value.as_retriever.assert_called_once_with(
-            search_kwargs={"k": 3}
+            search_kwargs={"k": 12}
         )
 
     @patch("src.infrastructure.rag_service.OllamaEmbeddings")
