@@ -5,6 +5,34 @@ from src.application.dtos import ChatRequest, ChatResponse
 from src.infrastructure.rag_service import TutorRAGService
 
 
+def _historico_recente(history_repository, session_id: str, limit: int = 4) -> List[Dict[str, str]]:
+    """Retorna as ultimas trocas da sessao para a reescrita de consulta.
+
+    Retorna lista vazia quando nao ha repositorio, mensagens ou leitura
+    disponivel, de modo que a reescrita seja pulada sem erro.
+    """
+    if history_repository is None:
+        return []
+    getter = getattr(history_repository, "get_messages", None)
+    if getter is None:
+        return []
+    try:
+        messages = getter(session_id) or []
+    except Exception:
+        return []
+    if not isinstance(messages, list):
+        return []
+    recent: List[Dict[str, str]] = []
+    for item in messages[-limit:]:
+        if not isinstance(item, dict):
+            continue
+        recent.append({
+            "pergunta": str(item.get("pergunta", "")),
+            "resposta": str(item.get("resposta", "")),
+        })
+    return recent
+
+
 class ChatTutorUseCase:
     def __init__(self, rag_service: TutorRAGService, history_repository=None):
         self.rag_service = rag_service
@@ -19,7 +47,8 @@ class ChatTutorUseCase:
         gerar_rico = getattr(self.rag_service, "gerar_resposta_com_fontes", None)
         gerar_simples = getattr(self.rag_service, "gerar_resposta", None)
         if gerar_rico is not None and getattr(self.rag_service.__class__, "gerar_resposta_com_fontes", None) is not None:
-            result = gerar_rico(pergunta=request.pergunta, nivel=nivel, mode=mode)
+            history = _historico_recente(self.history_repository, session_id)
+            result = gerar_rico(pergunta=request.pergunta, nivel=nivel, mode=mode, history=history)
         else:
             result = gerar_simples(pergunta=request.pergunta, nivel=nivel)
 
@@ -87,8 +116,14 @@ class ChatTutorStreamUseCase:
             yield {"type": "error", "message": "Servico de IA sem suporte a streaming."}
             return
 
+        history = _historico_recente(self.history_repository, session_id)
         try:
-            for event in stream_fn(pergunta=request.pergunta, nivel=request.nivel, mode=request.mode):
+            for event in stream_fn(
+                pergunta=request.pergunta,
+                nivel=request.nivel,
+                mode=request.mode,
+                history=history,
+            ):
                 etype = event.get("type")
                 if etype == "meta":
                     meta = event

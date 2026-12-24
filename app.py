@@ -318,7 +318,12 @@ def render_sources_and_feedback(msg, idx: int):
                 axis = src.get("axis") or "Eixo não informado"
                 page = src.get("page")
                 page_txt = f", página {page}" if page is not None else ""
-                st.write(f"- {file_name} ({axis}{page_txt})")
+                score = src.get("score")
+                score_txt = f", score {score}" if score is not None else ""
+                st.write(f"- {file_name} ({axis}{page_txt}{score_txt})")
+                excerpt = src.get("excerpt")
+                if excerpt:
+                    st.markdown(f"> {excerpt}")
 
     st.feedback("thumbs", key=f"fb_{idx}", on_change=_on_feedback, args=(msg, idx))
 

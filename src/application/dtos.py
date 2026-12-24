@@ -8,6 +8,7 @@ class SourceItem(BaseModel):
     page: Optional[int] = Field(default=None, description="Pagina do documento")
     axis: Optional[str] = Field(default=None, description="Eixo tematico")
     score: Optional[float] = Field(default=None, description="Escore de relevancia")
+    excerpt: Optional[str] = Field(default=None, description="Trecho literal recuperado do chunk")
 
 
 class ChatRequest(BaseModel):

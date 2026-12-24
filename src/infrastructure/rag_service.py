@@ -14,6 +14,13 @@ REFUSAL_MESSAGE = (
     "ou escolha um tema da trilha de estudo."
 )
 
+# Perguntas com ate esta quantidade de palavras podem ser dependentes do
+# contexto anterior e candidatas a reescrita como consulta autocontida.
+REWRITE_MAX_WORDS = 8
+
+# Limite do trecho literal (excerpt) citado em cada fonte.
+EXCERPT_LIMIT = 450
+
 
 def formatar_docs(docs) -> str:
     """Funcao auxiliar para juntar o texto dos documentos recuperados."""
@@ -30,6 +37,17 @@ def _safe_page(metadata: dict):
         return None
     # PyPDF usa indice 0 em muitos casos; exibimos 1-based quando possivel.
     return page_int + 1 if page_int >= 0 else None
+
+
+def truncar_excerpt(texto: str, limite: int = EXCERPT_LIMIT) -> str:
+    """Trunca o trecho literal de forma limpa, sem cortar no meio da palavra."""
+    normalizado = " ".join((texto or "").split())
+    if len(normalizado) <= limite:
+        return normalizado
+    corte = normalizado[:limite]
+    if " " in corte:
+        corte = corte.rsplit(" ", 1)[0]
+    return corte + "..."
 
 
 def _source_from_doc(doc, score: float = None) -> Dict[str, Any]:
@@ -49,6 +67,7 @@ def _source_from_doc(doc, score: float = None) -> Dict[str, Any]:
         "page": _safe_page(metadata),
         "axis": axis,
         "score": round(float(score), 4) if score is not None else None,
+        "excerpt": truncar_excerpt(doc.page_content),
     }
 
 
@@ -107,6 +126,25 @@ class TutorRAGService:
         # Chain de geracao usada pelo streaming (prompt | llm, sem parser).
         self.generation_chain = self.prompt | self.llm
 
+        # Reescrita de consulta (temperatura 0) para perguntas dependentes.
+        self.rewrite_llm = ChatOllama(
+            model=self.llm_model, temperature=0, base_url=self.ollama_base_url
+        )
+        self.rewrite_prompt = ChatPromptTemplate.from_messages([
+            (
+                "system",
+                "Voce reescreve perguntas de um tutor academico de Criptomoedas e Tecnologia Blockchain. "
+                "Reescreva a pergunta atual como uma consulta autocontida, incorporando o assunto "
+                "do historico recente quando a pergunta for curta ou depender dele. "
+                "Responda apenas com a consulta reescrita, sem aspas, sem preambulo e sem explicacao.",
+            ),
+            (
+                "human",
+                "Historico recente da conversa:\n{historico}\n\nPergunta atual: {pergunta}",
+            ),
+        ])
+        self.rewrite_chain = self.rewrite_prompt | self.rewrite_llm | StrOutputParser()
+
     def _recuperar_com_score(self, pergunta: str) -> List[Any]:
         # Preferencia: relevance scores (0..1, maior = melhor)
         try:
@@ -135,8 +173,54 @@ class TutorRAGService:
         relevantes = [(doc, score) for doc, score in docs_scores if score >= self.score_threshold]
         return relevantes
 
-    def gerar_resposta_com_fontes(self, pergunta: str, nivel: str, mode: str = "Explicativo") -> Dict[str, Any]:
-        docs_scores = self._recuperar_com_score(pergunta)
+    @staticmethod
+    def _formatar_historico(history: List[Dict[str, str]]) -> str:
+        linhas = []
+        for item in history:
+            pergunta = str(item.get("pergunta", "")).strip()
+            resposta = str(item.get("resposta", "")).strip()
+            if not pergunta:
+                continue
+            if len(resposta) > 300:
+                resposta = resposta[:300] + "..."
+            linhas.append(f"Pergunta: {pergunta}\nResposta: {resposta}")
+        return "\n\n".join(linhas)
+
+    def _rewrite_query(self, pergunta: str, history: Optional[List[Dict[str, str]]] = None) -> str:
+        """Reescreve a pergunta como consulta autocontida quando necessario.
+
+        Pula a chamada extra do LLM quando a reescrita esta desabilitada
+        (RAG_REWRITE_ENABLED), quando nao ha historico recente ou quando a
+        pergunta ja e longa o bastante para ser autocontida.
+        """
+        enabled = os.getenv("RAG_REWRITE_ENABLED", "true").strip().lower() in ("1", "true", "yes", "on")
+        if not enabled or not history:
+            return pergunta
+        if len(str(pergunta).split()) > REWRITE_MAX_WORDS:
+            return pergunta
+        try:
+            historico = self._formatar_historico(history)
+            if not historico:
+                return pergunta
+            rewritten = self.rewrite_chain.invoke({
+                "historico": historico,
+                "pergunta": pergunta,
+            })
+            rewritten = str(rewritten).strip()
+            return rewritten or pergunta
+        except Exception:
+            # Falha na reescrita nao deve impedir a resposta original.
+            return pergunta
+
+    def gerar_resposta_com_fontes(
+        self,
+        pergunta: str,
+        nivel: str,
+        mode: str = "Explicativo",
+        history: Optional[List[Dict[str, str]]] = None,
+    ) -> Dict[str, Any]:
+        query = self._rewrite_query(pergunta, history)
+        docs_scores = self._recuperar_com_score(query)
         relevantes = self._filtrar_por_limiar(docs_scores)
 
         if not relevantes:
@@ -150,7 +234,7 @@ class TutorRAGService:
         sources = [_source_from_doc(doc, score) for doc, score in relevantes]
 
         resposta = (self.prompt | self.llm | StrOutputParser()).invoke({
-            "input": pergunta,
+            "input": query,
             "nivel_usuario": nivel,
             "modo_estudo": mode,
             "context": context,
@@ -185,7 +269,8 @@ class TutorRAGService:
         emite `meta` com grounded False e um unico token com a recusa
         pedagogica padronizada, sem chamar o LLM.
         """
-        docs_scores = self._recuperar_com_score(pergunta)
+        query = self._rewrite_query(pergunta, history)
+        docs_scores = self._recuperar_com_score(query)
         relevantes = self._filtrar_por_limiar(docs_scores)
 
         if not relevantes:
@@ -193,7 +278,7 @@ class TutorRAGService:
                 "type": "meta",
                 "grounded": False,
                 "sources": [],
-                "rewritten_query": pergunta,
+                "rewritten_query": query,
             }
             yield {"type": "token", "content": REFUSAL_MESSAGE}
             return
@@ -204,13 +289,13 @@ class TutorRAGService:
             "type": "meta",
             "grounded": True,
             "sources": sources,
-            "rewritten_query": pergunta,
+            "rewritten_query": query,
         }
 
         # Chain LCEL em modo streaming (token a token).
         chain = self.generation_chain
         inputs = {
-            "input": pergunta,
+            "input": query,
             "nivel_usuario": nivel,
             "modo_estudo": mode,
             "context": context,
