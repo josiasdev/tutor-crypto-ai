@@ -23,6 +23,8 @@ from src.application.dtos import (
     SessionListResponse,
     SessionRenameRequest,
     SessionSummary,
+    SurveyRequest,
+    SurveyResponse,
 )
 from src.application.use_cases import ChatTutorUseCase, ChatTutorStreamUseCase
 from src.infrastructure.persistence.session_repository import SQLiteChatHistoryRepository
@@ -50,6 +52,10 @@ TAGS_METADATA = [
     {
         "name": "Progresso",
         "description": "Progresso da sessão nos módulos da trilha de aprendizagem.",
+    },
+    {
+        "name": "Avaliação",
+        "description": "Questionário pós-uso anônimo (Likert) para avaliação do tutor, com consentimento LGPD.",
     },
     {
         "name": "Autenticação",
@@ -531,6 +537,39 @@ def post_feedback(
         comment=request.comment,
     )
     return {"status": "ok", "feedback_id": feedback_id}
+
+
+@app.post(
+    "/api/v1/survey",
+    response_model=SurveyResponse,
+    tags=["Avaliação"],
+    summary="Registrar questionário pós-uso anônimo",
+    description=(
+        "Registra uma avaliação anônima (Likert 1 a 5) sobre a experiência com o tutor. "
+        "Exige consentimento LGPD explícito e não coleta nome, e-mail ou comentário livre. "
+        "Quando session_id é informado, apenas um hash opaco é usado para evitar duplicidade."
+    ),
+    response_description="Confirmação do registro da avaliação",
+    responses={
+        409: {"description": "Avaliação já registrada para esta sessão/módulo"},
+        422: {"description": "Dados inválidos ou consentimento LGPD ausente"},
+    },
+)
+def post_survey(request: SurveyRequest):
+    session_ref = history_repository._survey_session_ref(request.session_id)
+    if history_repository.survey_already_answered(session_ref, request.survey_type, request.module_id):
+        return {"status": "already_answered", "survey_id": None, "message": "Avaliação já registrada para esta sessão/módulo."}
+    saved = history_repository.save_survey_response(
+        survey_type=request.survey_type,
+        module_id=request.module_id,
+        consent_accepted=request.consent_accepted,
+        clarity_score=request.clarity_score,
+        usability_score=request.usability_score,
+        trust_score=request.trust_score,
+        sus_score=request.sus_score,
+        session_id=request.session_id,
+    )
+    return {"status": "ok", "survey_id": saved["id"], "message": "Avaliação registrada com sucesso. Obrigado!"}
 
 
 @app.post(
