@@ -1,26 +1,22 @@
+# Tema nativo travado no modo escuro (paleta padrao) para evitar flash branco
+# no carregamento inicial. A alternancia entre claro e escuro e feita pela
+# aplicacao: o toggle "Modo escuro" na barra lateral aplica o dicionario
+# THEMES de src/presentation/styles.py sobre a interface inteira.
 [theme]
+base = "dark"
 primaryColor = "#2563EB"
-font = "sans serif"
-baseRadius = "medium"
-showWidgetBorder = true
-
-[theme.light]
-backgroundColor = "#F4F8FF"
-secondaryBackgroundColor = "#FFFFFF"
-textColor = "#0F172A"
-borderColor = "#D6E3F5"
-linkColor = "#2563EB"
-secondaryColor = "#EAF1FB"
-dataframeHeaderBackgroundColor = "#EAF1FB"
-
-[theme.dark]
 backgroundColor = "#0B1220"
 secondaryBackgroundColor = "#111B2E"
 textColor = "#E6EDF7"
 borderColor = "#1F2F4A"
 linkColor = "#60A5FA"
-secondaryColor = "#172A46"
+codeBackgroundColor = "#0D1626"
 dataframeHeaderBackgroundColor = "#172A46"
+font = "sans-serif"
+baseRadius = "medium"
+showWidgetBorder = true
+paddingTop = "1rem"
+paddingBottom = "2rem"
 
 [client]
 showErrorDetails = false

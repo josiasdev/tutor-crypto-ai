@@ -22,6 +22,16 @@ API_CHAT_URL = f"{API_BASE_URL}/api/v1/chat"
 API_HEALTH_URL = f"{API_BASE_URL}/health"
 API_FEEDBACK_URL = f"{API_BASE_URL}/api/v1/feedback"
 
+APP_TITLE = "Tutor IA: Criptomoedas e Tecnologia Blockchain"
+APP_SUBTITLE = "Qual conceito de criptomoedas ou blockchain você quer desmistificar hoje?"
+
+SUGGESTION_CARDS = [
+    ("Blockchain", "O que é um contrato inteligente e por que ele é imutável?"),
+    ("Consenso", "Qual a diferença entre Proof of Work e Proof of Stake?"),
+    ("Criptomoedas", "Para que servem a chave pública e a chave privada em uma carteira?"),
+    ("Contabilização", "Como o modelo UTXO do Bitcoin difere do modelo de contas do Ethereum?"),
+]
+
 
 def _get_session_id() -> str:
     qp = st.query_params.get("session_id")
@@ -99,6 +109,16 @@ def start_module_study(prompt_text: str):
     st.rerun()
 
 
+def _sync_nivel_lateral():
+    """Sincrona o nivel escolhido na barra lateral para o seletor principal."""
+    st.session_state.nivel_principal = st.session_state.nivel_lateral
+
+
+def _sync_nivel_principal():
+    """Sincrona o nivel escolhido no seletor principal para a barra lateral."""
+    st.session_state.nivel_lateral = st.session_state.nivel_principal
+
+
 # --- ESTADO DA SESSAO ---
 if "messages" not in st.session_state:
     st.session_state.messages = []
@@ -106,6 +126,12 @@ if "pending_prompt" not in st.session_state:
     st.session_state.pending_prompt = None
 if "history_loaded" not in st.session_state:
     st.session_state.history_loaded = False
+if "nivel_lateral" not in st.session_state:
+    st.session_state.nivel_lateral = "Iniciante"
+if "nivel_principal" not in st.session_state:
+    st.session_state.nivel_principal = "Iniciante"
+if "modo_escuro" not in st.session_state:
+    st.session_state.modo_escuro = True
 
 session_id = _ensure_session_id()
 
@@ -117,9 +143,19 @@ if not st.session_state.history_loaded:
 
 # --- BARRA LATERAL ---
 with st.sidebar:
-    st.markdown("### Tutor IA")
-    st.caption("Criptomoedas e Tecnologia Blockchain")
-    st.caption("UFC - Campus Quixada")
+    if st.button(
+        "Nova Conversa",
+        width="stretch",
+        key="nova_conversa",
+        help="Limpa o histórico da sessão atual e começa uma nova conversa.",
+    ):
+        _clear_backend_session(session_id)
+        st.session_state.messages = []
+        st.session_state.pending_prompt = None
+        st.session_state.history_loaded = True
+        st.session_state.session_id = str(uuid.uuid4())
+        st.query_params["session_id"] = st.session_state.session_id
+        st.rerun()
 
     st.markdown('<div class="academic-divider"></div>', unsafe_allow_html=True)
     st.markdown("### Navegação")
@@ -134,9 +170,11 @@ with st.sidebar:
     st.header("Configurações de Tutoria")
 
     nivel_selecionado = st.radio(
-        "Nível de proficiência:",
+        "Nível de Proficiência:",
         ("Iniciante", "Avançado"),
-        help="Iniciante: linguagem acessivel e analogias. Avancado: termos tecnicos e detalhes de arquitetura.",
+        key="nivel_lateral",
+        on_change=_sync_nivel_lateral,
+        help="Iniciante: linguagem acessível e analogias. Avançado: termos técnicos e detalhes de arquitetura.",
     )
 
     modo_selecionado = st.radio(
@@ -146,18 +184,11 @@ with st.sidebar:
     )
     mode_api = "Socrático" if modo_selecionado == "Modo Socrático" else "Explicativo"
 
-    st.markdown('<div class="academic-divider"></div>', unsafe_allow_html=True)
-    st.markdown("### Trilha de Estudo")
-    st.markdown("**01. Tecnologia Blockchain**")
-    if st.button("O que é um Smart Contract?", width="stretch", key="trilha_sc"):
-        submit_prompt("O que e um Smart Contract?")
-    if st.button("Diferença entre Proof of Work e Proof of Stake", width="stretch", key="trilha_pos"):
-        submit_prompt("Qual a diferença entre Proof of Work e Proof of Stake?")
-    st.markdown("**02. Criptomoedas**")
-    if st.button("Chave pública e chave privada na carteira", width="stretch", key="trilha_chaves"):
-        submit_prompt("Para que servem a chave publica e a chave privada em uma carteira?")
-    if st.button("Como funciona o modelo UTXO no Bitcoin", width="stretch", key="trilha_utxo"):
-        submit_prompt("Como funciona o modelo UTXO no Bitcoin?")
+    st.toggle(
+        "Modo escuro",
+        key="modo_escuro",
+        help="Alterna entre a aparência escura e clara da interface.",
+    )
 
     st.markdown('<div class="academic-divider"></div>', unsafe_allow_html=True)
     st.markdown("### Status")
@@ -165,46 +196,76 @@ with st.sidebar:
     if health:
         st.caption(f"API: {health.get('api', 'online')}")
         ollama = health.get("ollama", {})
-        st.caption(f"Ollama: {'conectado' if ollama.get('connected') else 'indisponivel'}")
+        st.caption(f"Ollama: {'conectado' if ollama.get('connected') else 'indisponível'}")
         chroma = health.get("chroma", {})
-        st.caption(f"Base vetorial: {'ok' if chroma.get('exists') else 'nao encontrada'}")
+        st.caption(f"Base vetorial: {'ok' if chroma.get('exists') else 'não encontrada'}")
     else:
         st.caption("API: indisponível")
 
     st.info("Este tutor não fornece recomendações financeiras.", icon=":material/info:")
 
     st.markdown('<div class="academic-divider"></div>', unsafe_allow_html=True)
-    if st.button("Nova Conversa", width="stretch"):
-        _clear_backend_session(session_id)
-        st.session_state.messages = []
-        st.session_state.pending_prompt = None
-        st.session_state.history_loaded = True
-        st.session_state.session_id = str(uuid.uuid4())
-        st.query_params["session_id"] = st.session_state.session_id
-        st.rerun()
+    st.caption("Tutor IA: Criptomoedas e Tecnologia Blockchain")
+    st.caption("UFC - Campus Quixadá")
 
-# Aplica CSS minimo; cores base seguem o tema nativo do Streamlit (claro/escuro).
-theme_type = "dark"
-try:
-    if st.context.theme and st.context.theme.type:
-        theme_type = st.context.theme.type
-except Exception:
-    theme_type = "dark"
+# Aplica o CSS da paleta escolhida pelo toggle "Modo escuro".
+theme_type = "dark" if st.session_state.modo_escuro else "light"
 st.markdown(get_styles(theme_type), unsafe_allow_html=True)
 
 # --- AREA PRINCIPAL ---
-def render_header():
-    st.markdown('<div class="app-title">Tutor IA: Criptomoedas e Tecnologia Blockchain</div>', unsafe_allow_html=True)
+def render_full_header():
+    """Cabecalho completo exibido apenas no estado inicial do Tutor."""
     st.markdown(
-        '<div class="app-subtitle">Blockchain e criptomoedas explicadas na medida da sua dúvida.</div>',
+        f'<div class="header-centered"><div class="app-title">{APP_TITLE}</div>'
+        f'<div class="app-subtitle">{APP_SUBTITLE}</div></div>',
         unsafe_allow_html=True,
     )
 
 
+def render_compact_header():
+    """Barra superior discreta exibida depois da primeira mensagem da conversa."""
+    st.markdown(f'<div class="app-bar">{APP_TITLE}</div>', unsafe_allow_html=True)
+
+
+def render_suggestion_cards():
+    """Estado inicial do Tutor: cabecalho, seletor de nivel e grade de perguntas."""
+    render_full_header()
+    st.segmented_control(
+        "Nível de Proficiência:",
+        ("Iniciante", "Avançado"),
+        key="nivel_principal",
+        on_change=_sync_nivel_principal,
+        width="stretch",
+    )
+    cards = st.columns(2)
+    for idx, (axis, question) in enumerate(SUGGESTION_CARDS):
+        with cards[idx % 2]:
+            st.button(
+                f"**{axis}**: {question}",
+                key=f"sug_{idx}",
+                width="stretch",
+                wrap=True,
+                on_click=submit_prompt,
+                args=(question,),
+            )
+
+
+def _on_feedback(msg, idx: int):
+    """Registra a avaliacao rapida (thumbs up ou thumbs down) no backend."""
+    rating = "util" if st.session_state.get(f"fb_{idx}") == 1 else "nao_util"
+    ok = _post_feedback(session_id, msg.get("message_id"), rating)
+    if ok:
+        st.toast("Feedback registrado.")
+
+
 def render_sources_and_feedback(msg, idx: int):
     grounded = msg.get("grounded", False)
-    label = "Baseado no acervo curado" if grounded else "Fora do escopo do acervo"
-    st.caption(f"Ancoragem: {label}")
+    badge_class = "badge-anchored" if grounded else "badge-out"
+    badge_text = "Acervo curado" if grounded else "Fora do escopo"
+    st.markdown(
+        f'<span class="anchor-badge {badge_class}">{badge_text}</span>',
+        unsafe_allow_html=True,
+    )
 
     sources = msg.get("sources", [])
     with st.expander("Fontes consultadas"):
@@ -215,46 +276,23 @@ def render_sources_and_feedback(msg, idx: int):
                 file_name = src.get("file", "Documento")
                 axis = src.get("axis") or "Eixo não informado"
                 page = src.get("page")
-                page_txt = f", pagina {page}" if page is not None else ""
+                page_txt = f", página {page}" if page is not None else ""
                 st.write(f"- {file_name} ({axis}{page_txt})")
 
-    col1, col2, _ = st.columns([1, 1, 4])
-    with col1:
-        if st.button("Util", key=f"fb_util_{idx}", width="stretch"):
-            ok = _post_feedback(session_id, msg.get("message_id"), "util")
-            if ok:
-                st.toast("Feedback registrado.")
-    with col2:
-        if st.button("Precisa melhorar", key=f"fb_nutil_{idx}", width="stretch"):
-            ok = _post_feedback(session_id, msg.get("message_id"), "nao_util")
-            if ok:
-                st.toast("Feedback registrado.")
+    st.feedback("thumbs", key=f"fb_{idx}", on_change=_on_feedback, args=(msg, idx))
 
 
 if menu_selecionado == "Sobre o Projeto":
-    render_header()
     render_about_page()
 
 elif menu_selecionado == "Trilha de Aprendizagem":
-    render_header()
     render_learning_path_page(on_select_prompt=start_module_study)
 
 else:
-    render_header()
-
-    if not st.session_state.messages:
-        st.markdown(
-            """
-            <div class="welcome-card">
-                <div class="welcome-title">Bem-vindo ao tutor</div>
-                <div class="welcome-subtitle">
-                    Escolha uma pergunta na trilha lateral ou digite sua dúvida abaixo.
-                    Eixos temáticos: <strong>01. Tecnologia Blockchain</strong> e <strong>02. Criptomoedas</strong>.
-                </div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
+    if st.session_state.messages:
+        render_compact_header()
+    else:
+        render_suggestion_cards()
 
     for idx, message in enumerate(st.session_state.messages):
         with st.chat_message(message["role"]):
@@ -276,7 +314,9 @@ else:
             on_select_prompt=submit_prompt,
         )
 
-    user_input = st.chat_input("Ex: O que e o Proof of Work?")
+    # A legenda de rodapé do chat ("Respostas baseadas no acervo curado...")
+    # e aplicada via CSS em get_styles, posicionada abaixo da barra de input.
+    user_input = st.chat_input("Ex: O que é o Proof of Work?")
     prompt_to_process = None
 
     if user_input:
@@ -322,4 +362,4 @@ else:
                             pass
                         st.error(f"Erro na API ({response.status_code}): {detail}")
                 except requests.exceptions.RequestException:
-                    st.error("Servico indisponivel no momento. Verifique se a API FastAPI esta em execucao na porta 8000.")
+                    st.error("Serviço indisponível no momento. Verifique se a API FastAPI está em execução na porta 8000.")
