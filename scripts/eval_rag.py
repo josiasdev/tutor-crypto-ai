@@ -31,6 +31,7 @@ import os
 import statistics
 import sys
 import time
+from typing import Dict, Optional
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -157,7 +158,7 @@ def agregar_ragas(linhas: list, modo: str) -> dict:
     }
 
 
-def avaliar_ragas(linhas: list, modo: str, llm_model: str = None, embedding_model: str = None, base_url: str = None) -> list:
+def avaliar_ragas(linhas: list, modo: str, llm_model: Optional[str] = None, embedding_model: Optional[str] = None, base_url: Optional[str] = None) -> list:
     """Calcula Faithfulness e Answer Relevancy (reference-free) via Ragas.
 
     Requer ``ragas`` e ``datasets`` instalados (requirements-eval.txt) e um
@@ -327,7 +328,7 @@ def escrever_summary(linhas: list, modos: list, dataset: Path, caminho: Path) ->
             f"- Total medio: {base['total_medio']:.1f} ms vs {concorrente['total_medio']:.1f} ms",
         ]
 
-        ids_por_modo = {}
+        ids_por_modo: Dict[str, dict] = {}
         for linha in linhas:
             ids_por_modo.setdefault(linha["id"], {})[linha["mode"]] = linha["grounded"]
         conflitos = [

@@ -269,6 +269,50 @@ if not st.session_state.history_loaded:
         st.session_state.messages = loaded
     st.session_state.history_loaded = True
 
+# --- AREA PRINCIPAL ---
+def _survey_key(survey_type: str, module_id: str | None, session_id: str) -> str:
+    return f"{survey_type}:{module_id or 'session'}:{session_id}"
+
+
+def render_survey_panel(survey_type: str, session_id: str, module_id: str | None = None, title: str = "Avaliar experiência"):
+    """Formulário Likert anônimo com consentimento LGPD (sem PII)."""
+    key_base = _survey_key(survey_type, module_id, session_id)
+    answered_key = f"survey_answered_{key_base}"
+    if st.session_state.get(answered_key):
+        st.success("Avaliação registrada. Obrigado!")
+        return
+    with st.expander(title, expanded=False):
+        st.caption(
+            "Termo de consentimento (LGPD): participação voluntária e anônima. "
+            "Não coletamos nome, e-mail nem comentários livres. As respostas (notas de 1 a 5) "
+            "serão usadas apenas para avaliação acadêmica do tutor no TCC. Você pode fechar sem responder."
+        )
+        consent = st.checkbox("Li e aceito participar da avaliação anônima.", key=f"consent_{key_base}")
+        st.markdown("**1.** As respostas do tutor foram claras.")
+        clarity = st.radio("Clareza", [1, 2, 3, 4, 5], horizontal=True, index=2, key=f"clarity_{key_base}", label_visibility="collapsed")
+        st.markdown("**2.** O tutor foi fácil de usar.")
+        usability = st.radio("Facilidade de uso", [1, 2, 3, 4, 5], horizontal=True, index=2, key=f"usability_{key_base}", label_visibility="collapsed")
+        st.markdown("**3.** Confio nas respostas e nas fontes apresentadas.")
+        trust = st.radio("Confiança", [1, 2, 3, 4, 5], horizontal=True, index=2, key=f"trust_{key_base}", label_visibility="collapsed")
+        if st.button("Enviar avaliação", key=f"send_survey_{key_base}", type="primary", disabled=not consent):
+            payload = {
+                "consent_accepted": bool(consent),
+                "survey_type": survey_type,
+                "module_id": module_id,
+                "clarity_score": int(clarity or 3),
+                "usability_score": int(usability or 3),
+                "trust_score": int(trust or 3),
+                "session_id": session_id,
+            }
+            result = _post_survey(payload)
+            if result.get("status") in ("ok", "already_answered"):
+                st.session_state[answered_key] = True
+                st.success(result.get("message") or "Avaliação registrada. Obrigado!")
+                st.rerun()
+            else:
+                st.error(result.get("message") or "Não foi possível registrar a avaliação.")
+
+
 # --- BARRA LATERAL ---
 with st.sidebar:
     if st.button(
@@ -423,50 +467,6 @@ with st.sidebar:
 theme_type = "dark" if st.session_state.modo_escuro else "light"
 st.markdown(get_styles(theme_type), unsafe_allow_html=True)
 
-# --- AREA PRINCIPAL ---
-def _survey_key(survey_type: str, module_id: str | None, session_id: str) -> str:
-    return f"{survey_type}:{module_id or 'session'}:{session_id}"
-
-
-def render_survey_panel(survey_type: str, session_id: str, module_id: str | None = None, title: str = "Avaliar experiência"):
-    """Formulário Likert anônimo com consentimento LGPD (sem PII)."""
-    key_base = _survey_key(survey_type, module_id, session_id)
-    answered_key = f"survey_answered_{key_base}"
-    if st.session_state.get(answered_key):
-        st.success("Avaliação registrada. Obrigado!")
-        return
-    with st.expander(title, expanded=False):
-        st.caption(
-            "Termo de consentimento (LGPD): participação voluntária e anônima. "
-            "Não coletamos nome, e-mail nem comentários livres. As respostas (notas de 1 a 5) "
-            "serão usadas apenas para avaliação acadêmica do tutor no TCC. Você pode fechar sem responder."
-        )
-        consent = st.checkbox("Li e aceito participar da avaliação anônima.", key=f"consent_{key_base}")
-        st.markdown("**1.** As respostas do tutor foram claras.")
-        clarity = st.radio("Clareza", [1, 2, 3, 4, 5], horizontal=True, index=2, key=f"clarity_{key_base}", label_visibility="collapsed")
-        st.markdown("**2.** O tutor foi fácil de usar.")
-        usability = st.radio("Facilidade de uso", [1, 2, 3, 4, 5], horizontal=True, index=2, key=f"usability_{key_base}", label_visibility="collapsed")
-        st.markdown("**3.** Confio nas respostas e nas fontes apresentadas.")
-        trust = st.radio("Confiança", [1, 2, 3, 4, 5], horizontal=True, index=2, key=f"trust_{key_base}", label_visibility="collapsed")
-        if st.button("Enviar avaliação", key=f"send_survey_{key_base}", type="primary", disabled=not consent):
-            payload = {
-                "consent_accepted": bool(consent),
-                "survey_type": survey_type,
-                "module_id": module_id,
-                "clarity_score": int(clarity),
-                "usability_score": int(usability),
-                "trust_score": int(trust),
-                "session_id": session_id,
-            }
-            result = _post_survey(payload)
-            if result.get("status") in ("ok", "already_answered"):
-                st.session_state[answered_key] = True
-                st.success(result.get("message") or "Avaliação registrada. Obrigado!")
-                st.rerun()
-            else:
-                st.error(result.get("message") or "Não foi possível registrar a avaliação.")
-
-
 def render_full_header():
     """Cabecalho completo exibido apenas no estado inicial do Tutor."""
     st.markdown(
@@ -548,7 +548,7 @@ if menu_selecionado == "Trilha de Aprendizagem":
         session_id=session_id,
         api_base_url=API_BASE_URL,
         progress=progresso_atual,
-        nivel=nivel_selecionado,
+        nivel=str(nivel_selecionado),
     )
     concluidos = [m for m, v in (progresso_atual or {}).items() if v.get("completed")]
     if concluidos:
@@ -588,7 +588,7 @@ else:
         render_continuation_options(
             pergunta=last_question,
             resposta=last_answer,
-            nivel=nivel_selecionado,
+            nivel=str(nivel_selecionado),
             on_select_prompt=submit_prompt,
         )
 

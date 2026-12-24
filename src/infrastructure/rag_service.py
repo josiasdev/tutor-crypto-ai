@@ -54,7 +54,7 @@ def truncar_excerpt(texto: str, limite: int = EXCERPT_LIMIT) -> str:
     return corte + "..."
 
 
-def _source_from_doc(doc, score: float = None) -> Dict[str, Any]:
+def _source_from_doc(doc, score: Optional[float] = None) -> Dict[str, Any]:
     metadata = doc.metadata or {}
     source_path = metadata.get("source", "")
     file_name = os.path.basename(source_path) if source_path else ""

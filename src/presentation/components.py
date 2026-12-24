@@ -230,7 +230,7 @@ def render_learning_path_page(
 
     for idx, etapa in enumerate(etapas):
         modulo_id = f"modulo_{idx + 1}"
-        with st.expander(etapa["modulo"], expanded=(idx == 0)):
+        with st.expander(str(etapa["modulo"]), expanded=(idx == 0)):
             st.write(etapa["desc"])
             _render_progresso(modulo_id, progress)
             st.caption("Perguntas sugeridas:")
