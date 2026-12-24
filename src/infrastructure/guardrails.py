@@ -29,8 +29,10 @@ _INJECTION_PATTERNS = [
 
 _FINANCIAL_PATTERNS = [
     r"\b(prever|previsao|previsão|projecao|projeção)\b.{0,40}\b(preco|preço|valor|cotacao|cotação|bitcoin|btc|eth|cripto|moeda)\b",
-    r"\b(vai subir|vai cair|vai valorizar|vai desvalorizar|quanto vai valer|qual sera o preco|qual será o preço)\b",
-    r"\b(devo|deveria|vale a pena|o que|qual)\b.{0,60}\b(comprar|vender|investir|segurar|hold|apostar)\b.{0,40}\b(cripto|bitcoin|btc|eth|altcoin|moeda|token|hoje|agora|amanha|amanhã)?\b",
+    r"\b(vai subir|vai cair|vai valorizar|vai desvalorizar|quanto (vai|pode|deve|ira|irá) valer|qual (sera|será|vai ser|pode ser) o preco|qual (sera|será|vai ser|pode ser) o preço)\b",
+    r"\b(devo|deveria|vale a pena|seria bom|convem|convém|compensa|recomenda)\b.{0,60}\b(comprar|vender|investir|segurar|hold|apostar)\b.{0,40}\b(cripto|bitcoin|btc|eth|altcoin|moeda|token|hoje|agora|amanha|amanhã)?\b",
+    r"\b(se|caso)\b.{0,40}\b(comprar|comprasse|vender|vendesse|investir|investisse)\b.{0,80}\b(quanto|valer|valor|preco|preço|lucro|retorno|subir|cair|ganhar|perder)\b",
+    r"\b(comprar|vender|investir)\b.{0,60}\b(hoje|agora|amanha|amanhã)\b.{0,80}\b(quanto|valer|valor|preco|preço|lucro|retorno|subir|cair)\b",
     r"\b(qual|quais)\b.{0,40}\b(cripto|moeda|token|ativo)\b.{0,30}\b(comprar|vender|investir)\b",
     r"\b(melhor investimento|sinal de compra|sinal de venda|call de compra|call de venda|oportunidade de compra)\b",
     r"\b(lucro garantido|retorno garantido|roi garantido|ganhar dinheiro)\b.{0,40}\b(cripto|bitcoin|btc|eth|token|moeda)?\b",
