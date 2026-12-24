@@ -1,7 +1,133 @@
 import streamlit as st
-from typing import Callable
+import requests
+from typing import Callable, Optional
 
 from src.application.study_suggestions import get_continuation_prompts
+
+
+def _start_quiz(module_id: str) -> None:
+    """Prepara o estado do micro-quiz para o modulo indicado."""
+    st.session_state.quiz_module = module_id
+    st.session_state.quiz_data = None
+    st.session_state.quiz_result = None
+
+
+def _render_progresso(modulo_id: str, progress: Optional[dict]) -> None:
+    """Indicador simples de progresso do modulo no micro-quiz."""
+    stats = (progress or {}).get(modulo_id)
+    if not stats or not stats.get("attempts"):
+        st.caption("Progresso do quiz: nenhuma resposta registrada.")
+        return
+    razao = stats["correct_answers"] / stats["attempts"]
+    st.progress(
+        razao,
+        text=f"Quiz: {stats['correct_answers']} de {stats['attempts']} respostas corretas",
+    )
+    if stats.get("completed"):
+        st.caption("Módulo concluído: ao menos uma resposta correta.")
+
+
+def render_quiz_panel(
+    modulo_id: str,
+    session_id: str,
+    api_base_url: str,
+    nivel: str,
+) -> None:
+    """Fluxo do micro-quiz: gera a pergunta, recebe a resposta e corrige."""
+    if st.session_state.get("quiz_data") is None:
+        with st.spinner("Gerando a pergunta de diagnóstico..."):
+            try:
+                resp = requests.post(
+                    f"{api_base_url}/api/v1/quiz/generate",
+                    json={"module_id": modulo_id, "level": nivel},
+                    timeout=90,
+                )
+            except requests.exceptions.RequestException:
+                st.error(
+                    "Serviço indisponível no momento. Verifique se a API FastAPI está em execução na porta 8000."
+                )
+                return
+        if resp.status_code != 200:
+            detail = resp.text
+            try:
+                detail = resp.json().get("detail", detail)
+            except Exception:
+                pass
+            st.error(f"Erro ao gerar a pergunta ({resp.status_code}): {detail}")
+            return
+        st.session_state.quiz_data = resp.json()
+
+    quiz = st.session_state.quiz_data
+    st.markdown(f"**{quiz['question']}**")
+
+    selecionada = st.radio(
+        "Alternativas:",
+        options=list(quiz["options"].keys()),
+        format_func=lambda letra: f"{letra}) {quiz['options'][letra]}",
+        key=f"quiz_opt_{quiz['quiz_id']}",
+        index=None,
+        label_visibility="collapsed",
+    )
+
+    col_responder, col_fechar = st.columns(2)
+    with col_responder:
+        if st.button(
+            "Responder",
+            key=f"quiz_submit_{quiz['quiz_id']}",
+            width="stretch",
+            type="primary",
+            disabled=selecionada is None,
+        ):
+            try:
+                resp = requests.post(
+                    f"{api_base_url}/api/v1/quiz/answer",
+                    json={
+                        "session_id": session_id,
+                        "module_id": modulo_id,
+                        "quiz_id": quiz["quiz_id"],
+                        "selected_option": selecionada,
+                    },
+                    timeout=30,
+                )
+            except requests.exceptions.RequestException:
+                st.error("Serviço indisponível ao registrar a resposta.")
+                return
+            if resp.status_code != 200:
+                detail = resp.text
+                try:
+                    detail = resp.json().get("detail", detail)
+                except Exception:
+                    pass
+                st.error(f"Erro ao registrar a resposta ({resp.status_code}): {detail}")
+                return
+            st.session_state.quiz_result = resp.json()
+            st.rerun()
+    with col_fechar:
+        if st.button("Fechar", key=f"quiz_close_{quiz['quiz_id']}", width="stretch"):
+            _start_quiz("")
+            st.rerun()
+
+    resultado = st.session_state.get("quiz_result")
+    if resultado:
+        if resultado.get("correct"):
+            st.success("Resposta correta.")
+        else:
+            st.error("Resposta incorreta.")
+        correto = resultado.get("correct_option", "")
+        texto_correto = quiz["options"].get(correto, "")
+        st.write(f"Resposta correta: {correto}) {texto_correto}")
+        if resultado.get("explanation"):
+            st.caption(resultado["explanation"])
+        progresso = resultado.get("progress") or {}
+        if progresso:
+            st.caption(
+                f"Progresso do módulo: {progresso.get('correct_answers', 0)} "
+                f"de {progresso.get('attempts', 0)} respostas corretas."
+            )
+        if st.button("Nova pergunta", key=f"quiz_again_{quiz['quiz_id']}", width="stretch"):
+            st.session_state.quiz_data = None
+            st.session_state.quiz_result = None
+            st.rerun()
 
 
 def render_continuation_options(
@@ -43,8 +169,14 @@ Investigar o papel de Agentes de Inteligência Artificial e Recuperação Aument
     )
 
 
-def render_learning_path_page(on_select_prompt: Callable[[str], None]) -> None:
-    """Exibe trilha de aprendizagem estruturada."""
+def render_learning_path_page(
+    on_select_prompt: Callable[[str], None],
+    session_id: str = "",
+    api_base_url: str = "http://localhost:8000",
+    progress: Optional[dict] = None,
+    nivel: str = "Iniciante",
+) -> None:
+    """Exibe trilha de aprendizagem estruturada com progresso e micro-quiz."""
     st.markdown("### Trilha de Aprendizagem Recomendada")
     st.markdown("Siga a progressão conceitual sugerida ou explore diretamente os tópicos:")
 
@@ -97,8 +229,10 @@ def render_learning_path_page(on_select_prompt: Callable[[str], None]) -> None:
     ]
 
     for idx, etapa in enumerate(etapas):
+        modulo_id = f"modulo_{idx + 1}"
         with st.expander(etapa["modulo"], expanded=(idx == 0)):
             st.write(etapa["desc"])
+            _render_progresso(modulo_id, progress)
             st.caption("Perguntas sugeridas:")
             for q_idx, pergunta in enumerate(etapa["perguntas"]):
                 st.button(
@@ -117,3 +251,19 @@ def render_learning_path_page(on_select_prompt: Callable[[str], None]) -> None:
                 on_click=on_select_prompt,
                 args=(etapa["prompt"],),
             )
+
+            if st.session_state.get("quiz_module") == modulo_id:
+                render_quiz_panel(
+                    modulo_id=modulo_id,
+                    session_id=session_id,
+                    api_base_url=api_base_url,
+                    nivel=nivel,
+                )
+            else:
+                st.button(
+                    "Testar meu conhecimento",
+                    key=f"quiz_start_{idx}",
+                    width="stretch",
+                    on_click=_start_quiz,
+                    args=(modulo_id,),
+                )

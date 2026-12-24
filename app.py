@@ -62,6 +62,18 @@ def _api_get(url: str, timeout: float = 3.0):
     return None
 
 
+def _load_module_progress(session_id: str) -> dict:
+    """Carrega o progresso dos micro-quizzes por modulo da sessao."""
+    data = _api_get(f"{API_BASE_URL}/api/v1/progress/{session_id}", timeout=4.0)
+    if not data:
+        return {}
+    return {
+        item.get("module_id"): item
+        for item in data.get("modules", [])
+        if item.get("module_id")
+    }
+
+
 def _load_history_from_backend(session_id: str):
     data = _api_get(f"{API_BASE_URL}/api/v1/sessions/{session_id}/messages", timeout=4.0)
     if not data:
@@ -332,7 +344,13 @@ if menu_selecionado == "Sobre o Projeto":
     render_about_page()
 
 elif menu_selecionado == "Trilha de Aprendizagem":
-    render_learning_path_page(on_select_prompt=start_module_study)
+    render_learning_path_page(
+        on_select_prompt=start_module_study,
+        session_id=session_id,
+        api_base_url=API_BASE_URL,
+        progress=_load_module_progress(session_id),
+        nivel=nivel_selecionado,
+    )
 
 else:
     if st.session_state.messages:

@@ -9,9 +9,21 @@ from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from src.application.dtos import ChatRequest, ChatResponse, FeedbackRequest, FeedbackResponse, SessionHistoryResponse
+from src.application.dtos import (
+    ChatRequest,
+    ChatResponse,
+    FeedbackRequest,
+    FeedbackResponse,
+    ProgressResponse,
+    QuizAnswerRequest,
+    QuizAnswerResponse,
+    QuizGenerateRequest,
+    QuizGenerateResponse,
+    SessionHistoryResponse,
+)
 from src.application.use_cases import ChatTutorUseCase, ChatTutorStreamUseCase
 from src.infrastructure.persistence.session_repository import SQLiteChatHistoryRepository
+from src.infrastructure.quiz_service import TutorQuizService
 from src.infrastructure.rag_service import TutorRAGService
 from src.presentation.auth import create_session_token, get_optional_session_token
 
@@ -23,6 +35,7 @@ app = FastAPI(
 
 rag_service_instance = TutorRAGService()
 history_repository = SQLiteChatHistoryRepository()
+quiz_service_instance = TutorQuizService(rag_service=rag_service_instance)
 
 
 def get_chat_use_case():
@@ -31,6 +44,10 @@ def get_chat_use_case():
 
 def get_chat_stream_use_case():
     return ChatTutorStreamUseCase(rag_service=rag_service_instance, history_repository=history_repository)
+
+
+def get_quiz_service():
+    return quiz_service_instance
 
 
 class AuthTokenRequest(BaseModel):
@@ -118,6 +135,54 @@ def post_feedback(
         comment=request.comment,
     )
     return {"status": "ok", "feedback_id": feedback_id}
+
+
+@app.post("/api/v1/quiz/generate", response_model=QuizGenerateResponse)
+def gerar_quiz(
+    request: QuizGenerateRequest,
+    quiz_service: TutorQuizService = Depends(get_quiz_service),
+    _token_payload: Optional[dict] = Depends(get_optional_session_token),
+):
+    try:
+        return quiz_service.gerar_quiz(request.module_id, request.level)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Falha ao gerar a pergunta do quiz: {exc}",
+        )
+
+
+@app.post("/api/v1/quiz/answer", response_model=QuizAnswerResponse)
+def responder_quiz(
+    request: QuizAnswerRequest,
+    quiz_service: TutorQuizService = Depends(get_quiz_service),
+    _token_payload: Optional[dict] = Depends(get_optional_session_token),
+):
+    try:
+        resultado = quiz_service.responder_quiz(request.quiz_id, request.selected_option)
+    except KeyError:
+        raise HTTPException(
+            status_code=404,
+            detail="Pergunta nao encontrada. Gere uma nova pergunta antes de responder.",
+        )
+
+    progress = history_repository.record_quiz_attempt(
+        session_id=request.session_id,
+        module_id=request.module_id,
+        correct=resultado["correct"],
+    )
+    return {**resultado, "progress": progress}
+
+
+@app.get("/api/v1/progress/{session_id}", response_model=ProgressResponse)
+def obter_progresso(
+    session_id: str,
+    _token_payload: Optional[dict] = Depends(get_optional_session_token),
+):
+    modules = history_repository.get_progress(session_id)
+    return {"session_id": session_id, "modules": modules}
 
 
 @app.post("/api/v1/auth/token")

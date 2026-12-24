@@ -48,6 +48,19 @@ class SQLiteChatHistoryRepository:
                 )
                 """
             )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS module_progress (
+                    session_id TEXT NOT NULL,
+                    module_id TEXT NOT NULL,
+                    attempts INTEGER NOT NULL DEFAULT 0,
+                    correct_answers INTEGER NOT NULL DEFAULT 0,
+                    completed INTEGER NOT NULL DEFAULT 0,
+                    updated_at TEXT NOT NULL,
+                    PRIMARY KEY (session_id, module_id)
+                )
+                """
+            )
             conn.execute("CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id, id)")
             conn.commit()
 
@@ -130,3 +143,68 @@ class SQLiteChatHistoryRepository:
                 (session_id,),
             ).fetchone()
         return int(row["id"]) if row else None
+
+    def record_quiz_attempt(
+        self, session_id: str, module_id: str, correct: bool
+    ) -> Dict[str, Any]:
+        """Registra uma resposta de micro-quiz e retorna o progresso atualizado.
+
+        O modulo e considerado concluido quando ha ao menos um acerto.
+        """
+        now = datetime.now(timezone.utc).isoformat()
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT attempts, correct_answers FROM module_progress
+                WHERE session_id = ? AND module_id = ?
+                """,
+                (session_id, module_id),
+            ).fetchone()
+            attempts = (int(row["attempts"]) if row else 0) + 1
+            correct_answers = (int(row["correct_answers"]) if row else 0) + (1 if correct else 0)
+            completed = 1 if correct_answers > 0 else 0
+            conn.execute(
+                """
+                INSERT INTO module_progress (session_id, module_id, attempts, correct_answers, completed, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(session_id, module_id) DO UPDATE SET
+                    attempts = excluded.attempts,
+                    correct_answers = excluded.correct_answers,
+                    completed = excluded.completed,
+                    updated_at = excluded.updated_at
+                """,
+                (session_id, module_id, attempts, correct_answers, completed, now),
+            )
+            conn.commit()
+
+        return {
+            "session_id": session_id,
+            "module_id": module_id,
+            "attempts": attempts,
+            "correct_answers": correct_answers,
+            "completed": bool(completed),
+            "updated_at": now,
+        }
+
+    def get_progress(self, session_id: str) -> List[Dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT session_id, module_id, attempts, correct_answers, completed, updated_at
+                FROM module_progress
+                WHERE session_id = ?
+                ORDER BY module_id ASC
+                """,
+                (session_id,),
+            ).fetchall()
+        return [
+            {
+                "session_id": row["session_id"],
+                "module_id": row["module_id"],
+                "attempts": int(row["attempts"]),
+                "correct_answers": int(row["correct_answers"]),
+                "completed": bool(row["completed"]),
+                "updated_at": row["updated_at"],
+            }
+            for row in rows
+        ]

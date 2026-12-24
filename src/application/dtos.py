@@ -1,4 +1,4 @@
-from typing import Optional, List
+from typing import Optional, List, Dict
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -105,3 +105,60 @@ class SessionMessage(BaseModel):
 class SessionHistoryResponse(BaseModel):
     session_id: str
     messages: List[SessionMessage] = Field(default_factory=list)
+
+
+class QuizGenerateRequest(BaseModel):
+    module_id: str = Field(..., description="Identificador do modulo: modulo_1 a modulo_5")
+    level: str = Field(default="Iniciante", description="Nivel: 'Iniciante' ou 'Avancado'")
+
+    @model_validator(mode="after")
+    def _normalize_level(self):
+        if str(self.level).lower().startswith("avan"):
+            self.level = "Avançado"
+        else:
+            self.level = "Iniciante"
+        return self
+
+
+class QuizGenerateResponse(BaseModel):
+    quiz_id: str
+    module_id: str
+    question: str
+    options: Dict[str, str] = Field(default_factory=dict, description="Alternativas A a D")
+    sources: List[SourceItem] = Field(default_factory=list)
+
+
+class QuizAnswerRequest(BaseModel):
+    session_id: str = Field(..., description="Identificador da sessao")
+    module_id: str = Field(..., description="Identificador do modulo")
+    quiz_id: str = Field(..., description="Identificador da pergunta gerada")
+    selected_option: str = Field(..., description="Alternativa escolhida: A, B, C ou D")
+
+    @model_validator(mode="after")
+    def _normalize_option(self):
+        self.selected_option = str(self.selected_option).strip().upper()
+        if self.selected_option not in ("A", "B", "C", "D"):
+            raise ValueError("O campo 'selected_option' deve ser A, B, C ou D.")
+        return self
+
+
+class ModuleProgress(BaseModel):
+    session_id: str
+    module_id: str
+    attempts: int = 0
+    correct_answers: int = 0
+    completed: bool = False
+    updated_at: str = ""
+
+
+class QuizAnswerResponse(BaseModel):
+    correct: bool
+    correct_option: str
+    explanation: str = ""
+    sources: List[SourceItem] = Field(default_factory=list)
+    progress: Optional[ModuleProgress] = None
+
+
+class ProgressResponse(BaseModel):
+    session_id: str
+    modules: List[ModuleProgress] = Field(default_factory=list)
