@@ -218,3 +218,40 @@ class ProgressResponse(BaseModel):
 
     session_id: str = Field(description="Identificador da sessão da conversa")
     modules: List[ModuleProgress] = Field(default_factory=list, description="Progresso por módulo")
+
+
+class SurveyRequest(BaseModel):
+    """Questionário pós-uso anônimo (Likert) com consentimento LGPD."""
+
+    consent_accepted: bool = Field(..., description="Confirmação de consentimento LGPD; deve ser true para registrar")
+    survey_type: str = Field(default="session", description="Tipo: 'session' (fim de sessão) ou 'module' (fim de módulo)")
+    module_id: Optional[str] = Field(default=None, description="Identificador do módulo quando survey_type='module'")
+    clarity_score: int = Field(..., ge=1, le=5, description="Clareza das respostas (1 a 5)")
+    usability_score: int = Field(..., ge=1, le=5, description="Facilidade de uso (1 a 5)")
+    trust_score: int = Field(..., ge=1, le=5, description="Confiança nas respostas/fontes (1 a 5)")
+    sus_score: Optional[float] = Field(default=None, ge=0, le=100, description="Escore SUS opcional (0 a 100)")
+    session_id: Optional[str] = Field(default=None, description="Identificador da sessão (usado apenas para gerar hash opaco anti-duplicidade; não é armazenado)")
+
+    @model_validator(mode="after")
+    def _validate_survey(self):
+        if self.consent_accepted is not True:
+            raise ValueError("O consentimento LGPD e obrigatorio para registrar a avaliacao.")
+        tipo = str(self.survey_type).strip().lower()
+        if tipo not in ("session", "module"):
+            raise ValueError("O campo 'survey_type' deve ser 'session' ou 'module'.")
+        self.survey_type = tipo
+        if self.survey_type == "module":
+            if not self.module_id or not str(self.module_id).strip():
+                raise ValueError("O campo 'module_id' e obrigatorio quando survey_type='module'.")
+            self.module_id = str(self.module_id).strip()
+        else:
+            self.module_id = None
+        return self
+
+
+class SurveyResponse(BaseModel):
+    """Confirmação do registro do questionário pós-uso."""
+
+    status: str = Field(description="Status do registro: 'ok' ou 'already_answered'")
+    survey_id: Optional[int] = Field(default=None, description="Identificador do registro (quando criado)")
+    message: str = Field(default="", description="Mensagem de confirmação")
