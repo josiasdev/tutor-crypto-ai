@@ -1,3 +1,4 @@
+import time
 import uuid
 from typing import Optional, List, Dict, Any
 
@@ -117,6 +118,8 @@ class ChatTutorStreamUseCase:
             return
 
         history = _historico_recente(self.history_repository, session_id)
+        started_at = time.perf_counter()
+        ttft_ms: Optional[float] = None
         try:
             for event in stream_fn(
                 pergunta=request.pergunta,
@@ -135,6 +138,8 @@ class ChatTutorStreamUseCase:
                         "session_id": session_id,
                     }
                 elif etype == "token":
+                    if ttft_ms is None:
+                        ttft_ms = (time.perf_counter() - started_at) * 1000
                     content = event.get("content", "")
                     answer_parts.append(content)
                     yield {"type": "token", "content": content}
@@ -142,6 +147,7 @@ class ChatTutorStreamUseCase:
             yield {"type": "error", "message": str(exc)}
             return
 
+        total_ms = (time.perf_counter() - started_at) * 1000
         answer = "".join(answer_parts)
         message_id = None
         if self.history_repository is not None:
@@ -154,6 +160,8 @@ class ChatTutorStreamUseCase:
                     mode=request.mode,
                     grounded=bool(meta.get("grounded", False)),
                     sources=meta.get("sources", []),
+                    ttft_ms=ttft_ms,
+                    total_ms=total_ms,
                 )
             except Exception:
                 # Persistencia de historico nao deve impedir o stream.

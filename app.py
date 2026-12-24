@@ -382,6 +382,43 @@ with st.sidebar:
         help="Alterna entre a aparência escura e clara da interface.",
     )
 
+    st.markdown('<div class="academic-divider"></div>', unsafe_allow_html=True)
+    with st.expander("Administração", expanded=False):
+        admin_token = st.text_input("ADMIN_TOKEN", type="password", key="admin_token_input")
+        if st.button("Carregar lacunas", key="btn_admin_gaps", width="stretch") and admin_token:
+            try:
+                headers = {"X-Admin-Token": admin_token}
+                resp = requests.get(f"{API_BASE_URL}/api/v1/admin/gaps", headers=headers, timeout=5)
+                if resp.status_code == 200:
+                    st.session_state["admin_gaps"] = resp.json()
+                    csv_resp = requests.get(f"{API_BASE_URL}/api/v1/admin/gaps/export", headers=headers, timeout=5)
+                    st.session_state["admin_gaps_csv"] = csv_resp.content if csv_resp.status_code == 200 else None
+                else:
+                    st.session_state["admin_gaps"] = None
+                    st.session_state["admin_gaps_csv"] = None
+                    st.error(f"Falha ao carregar ({resp.status_code}).")
+            except requests.exceptions.RequestException:
+                st.error("Não foi possível conectar à API.")
+        gaps_data = st.session_state.get("admin_gaps")
+        if gaps_data:
+            gr = gaps_data.get("grounded_rate", {})
+            st.caption(f"Ancoradas: {gr.get('grounded', 0)}/{gr.get('total', 0)}")
+            gaps = gaps_data.get("gaps", [])
+            if gaps:
+                st.dataframe(gaps, width="stretch", hide_index=True)
+            else:
+                st.caption("Sem lacunas registradas.")
+            csv_bytes = st.session_state.get("admin_gaps_csv")
+            if csv_bytes:
+                st.download_button(
+                    "Baixar CSV anonimizado",
+                    data=csv_bytes,
+                    file_name="lacunas_acervo_anonimizado.csv",
+                    mime="text/csv",
+                    key="dl_admin_csv",
+                    width="stretch",
+                )
+
 # Aplica o CSS da paleta escolhida pelo toggle "Modo escuro".
 theme_type = "dark" if st.session_state.modo_escuro else "light"
 st.markdown(get_styles(theme_type), unsafe_allow_html=True)

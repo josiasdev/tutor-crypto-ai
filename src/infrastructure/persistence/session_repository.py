@@ -88,6 +88,12 @@ class SQLiteChatHistoryRepository:
                 )
                 """
             )
+            # Migracoes defensivas para metricas de latencia (nao quebra bases antigas).
+            for col_def in ("ttft_ms REAL", "total_ms REAL"):
+                try:
+                    conn.execute(f"ALTER TABLE messages ADD COLUMN {col_def}")
+                except sqlite3.OperationalError:
+                    pass
             conn.execute("CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id, id)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_survey_ref ON survey_responses(session_ref, survey_type, module_id)")
             conn.commit()
@@ -118,16 +124,27 @@ class SQLiteChatHistoryRepository:
                 )
             conn.commit()
 
-    def save_message(self, session_id: str, pergunta: str, resposta: str, nivel: str, mode: str, grounded: bool, sources: List[Dict[str, Any]]) -> int:
+    def save_message(
+        self,
+        session_id: str,
+        pergunta: str,
+        resposta: str,
+        nivel: str,
+        mode: str,
+        grounded: bool,
+        sources: List[Dict[str, Any]],
+        ttft_ms: Optional[float] = None,
+        total_ms: Optional[float] = None,
+    ) -> int:
         created_at = datetime.now(timezone.utc).isoformat()
         sources_json = json.dumps(sources or [], ensure_ascii=False)
         with self._connect() as conn:
             cur = conn.execute(
                 """
-                INSERT INTO messages (session_id, pergunta, resposta, nivel, mode, grounded, sources_json, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO messages (session_id, pergunta, resposta, nivel, mode, grounded, sources_json, created_at, ttft_ms, total_ms)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (session_id, pergunta, resposta, nivel, mode, 1 if grounded else 0, sources_json, created_at),
+                (session_id, pergunta, resposta, nivel, mode, 1 if grounded else 0, sources_json, created_at, ttft_ms, total_ms),
             )
             # Cria/atualiza a sessao com o titulo derivado da primeira pergunta.
             titulo = self._titulo_de_pergunta(pergunta)
@@ -416,3 +433,98 @@ class SQLiteChatHistoryRepository:
             )
             conn.commit()
             return {"id": int(cur.lastrowid), "created_at": created_at, "survey_type": survey_type}
+
+    def get_gap_report(self, limit: int = 20) -> List[Dict[str, Any]]:
+        """Top perguntas sem ancoragem (grounded=False) para identificar lacunas do acervo."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT
+                    LOWER(TRIM(pergunta)) AS pergunta_norm,
+                    MIN(pergunta) AS pergunta_exemplo,
+                    nivel,
+                    COUNT(*) AS ocorrencias,
+                    MAX(created_at) AS ultima_ocorrencia
+                FROM messages
+                WHERE grounded = 0
+                GROUP BY LOWER(TRIM(pergunta)), nivel
+                ORDER BY ocorrencias DESC, ultima_ocorrencia DESC
+                LIMIT ?
+                """,
+                (int(limit),),
+            ).fetchall()
+        return [
+            {
+                "pergunta": row["pergunta_exemplo"],
+                "nivel": row["nivel"],
+                "ocorrencias": int(row["ocorrencias"]),
+                "ultima_ocorrencia": row["ultima_ocorrencia"],
+            }
+            for row in rows
+        ]
+
+    def get_feedback_by_level(self) -> List[Dict[str, Any]]:
+        """Contagem de feedback util/nao_util por nivel."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT
+                    nivel,
+                    SUM(CASE WHEN feedback = 'util' THEN 1 ELSE 0 END) AS util,
+                    SUM(CASE WHEN feedback = 'nao_util' THEN 1 ELSE 0 END) AS nao_util,
+                    SUM(CASE WHEN feedback IS NULL OR feedback = '' THEN 1 ELSE 0 END) AS sem_feedback,
+                    COUNT(*) AS total
+                FROM messages
+                GROUP BY nivel
+                ORDER BY nivel
+                """
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def get_grounded_rate(self) -> Dict[str, Any]:
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT
+                    COUNT(*) AS total,
+                    SUM(CASE WHEN grounded = 1 THEN 1 ELSE 0 END) AS grounded_total,
+                    SUM(CASE WHEN grounded = 0 THEN 1 ELSE 0 END) AS not_grounded_total
+                FROM messages
+                """
+            ).fetchone()
+        total = int(row["total"] or 0)
+        grounded = int(row["grounded_total"] or 0)
+        return {
+            "total": total,
+            "grounded": grounded,
+            "not_grounded": int(row["not_grounded_total"] or 0),
+            "grounded_rate": (grounded / total) if total else 0.0,
+        }
+
+    def get_latency_summary(self) -> List[Dict[str, Any]]:
+        """Latencia media por nivel/modo (apenas registros com metrica)."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT
+                    nivel,
+                    mode,
+                    COUNT(*) AS amostras,
+                    AVG(ttft_ms) AS ttft_medio_ms,
+                    AVG(total_ms) AS total_medio_ms
+                FROM messages
+                WHERE ttft_ms IS NOT NULL OR total_ms IS NOT NULL
+                GROUP BY nivel, mode
+                ORDER BY nivel, mode
+                """
+            ).fetchall()
+        return [
+            {
+                "nivel": row["nivel"],
+                "mode": row["mode"],
+                "amostras": int(row["amostras"] or 0),
+                "ttft_medio_ms": float(row["ttft_medio_ms"]) if row["ttft_medio_ms"] is not None else None,
+                "total_medio_ms": float(row["total_medio_ms"]) if row["total_medio_ms"] is not None else None,
+            }
+            for row in rows
+        ]

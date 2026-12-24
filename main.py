@@ -1,3 +1,5 @@
+import csv
+import io
 import json
 import os
 import uuid
@@ -30,7 +32,7 @@ from src.application.use_cases import ChatTutorUseCase, ChatTutorStreamUseCase
 from src.infrastructure.persistence.session_repository import SQLiteChatHistoryRepository
 from src.infrastructure.quiz_service import TutorQuizService
 from src.infrastructure.rag_service import TutorRAGService
-from src.presentation.auth import create_session_token, get_optional_session_token
+from src.presentation.auth import create_session_token, get_optional_session_token, require_admin_token
 
 TAGS_METADATA = [
     {
@@ -56,6 +58,10 @@ TAGS_METADATA = [
     {
         "name": "Avaliação",
         "description": "Questionário pós-uso anônimo (Likert) para avaliação do tutor, com consentimento LGPD.",
+    },
+    {
+        "name": "Administração",
+        "description": "Painel restrito por ADMIN_TOKEN com lacunas do acervo e métricas anonimizadas.",
     },
     {
         "name": "Autenticação",
@@ -716,3 +722,50 @@ def health_check():
             "detail": ollama_detail,
         },
     }
+
+
+@app.get(
+    "/api/v1/admin/gaps",
+    tags=["Administração"],
+    summary="Painel de lacunas do acervo",
+    description="Retorna métricas anonimizadas: lacunas (grounded=False), feedback por nível, latência média e taxa de ancoragem. Requer ADMIN_TOKEN.",
+    responses={401: {"description": "Token administrativo inválido"}, 503: {"description": "ADMIN_TOKEN não configurado"}},
+)
+def get_admin_gaps(limit: int = 20, _admin: str = Depends(require_admin_token)):
+    return {
+        "grounded_rate": history_repository.get_grounded_rate(),
+        "feedback_by_level": history_repository.get_feedback_by_level(),
+        "latency_summary": history_repository.get_latency_summary(),
+        "gaps": history_repository.get_gap_report(limit=limit),
+    }
+
+
+@app.get(
+    "/api/v1/admin/gaps/export",
+    tags=["Administração"],
+    summary="Exportar lacunas em CSV anonimizado",
+    description="Exporta CSV anonimizado para análise no TCC (sem IDs de sessão ou dados pessoais). Requer ADMIN_TOKEN.",
+    responses={401: {"description": "Token administrativo inválido"}, 503: {"description": "ADMIN_TOKEN não configurado"}},
+)
+def export_admin_gaps_csv(limit: int = 100, _admin: str = Depends(require_admin_token)):
+    gaps = history_repository.get_gap_report(limit=limit)
+    feedback = history_repository.get_feedback_by_level()
+    latency = history_repository.get_latency_summary()
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow([
+        "secao", "pergunta", "nivel", "ocorrencias", "ultima_ocorrencia",
+        "util", "nao_util", "sem_feedback", "total",
+        "amostras", "ttft_medio_ms", "total_medio_ms",
+    ])
+    for g in gaps:
+        writer.writerow(["gap_grounded_false", g.get("pergunta", ""), g.get("nivel", ""), g.get("ocorrencias", 0), g.get("ultima_ocorrencia", ""), "", "", "", "", "", "", ""])
+    for f in feedback:
+        writer.writerow(["feedback_por_nivel", "", f.get("nivel", ""), "", "", f.get("util", 0), f.get("nao_util", 0), f.get("sem_feedback", 0), f.get("total", 0), "", "", ""])
+    for l in latency:
+        writer.writerow(["latencia", "", l.get("nivel", ""), "", "", "", "", "", "", l.get("amostras", 0), l.get("ttft_medio_ms", ""), l.get("total_medio_ms", "")])
+    return Response(
+        content=output.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="lacunas_acervo_anonimizado.csv"'},
+    )

@@ -68,3 +68,13 @@ def get_optional_session_token(authorization: Optional[str] = Header(default=Non
         return verify_session_token(token)
     except ValueError as exc:
         raise HTTPException(status_code=401, detail=str(exc)) from exc
+
+
+def require_admin_token(x_admin_token: Optional[str] = Header(default=None)) -> str:
+    """Protege endpoints administrativos por token de ambiente (ADMIN_TOKEN)."""
+    expected = os.getenv("ADMIN_TOKEN", "")
+    if not expected:
+        raise HTTPException(status_code=503, detail="ADMIN_TOKEN nao configurado no servidor.")
+    if not x_admin_token or not hmac.compare_digest(str(x_admin_token), str(expected)):
+        raise HTTPException(status_code=401, detail="Token administrativo invalido.")
+    return "ok"
