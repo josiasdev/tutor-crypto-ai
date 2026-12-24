@@ -28,6 +28,12 @@ THEMES: dict[str, dict[str, str]] = {
         "placeholder": "#7C8DB0",
         "hover": "rgba(148, 163, 184, 0.14)",
         "card-hover": "#16233C",
+        "border-subtle": "#2A3D5C",
+        "icon-color": "#9FB0C9",
+        "alert-bg": "#111B2E",
+        "alert-border": "#2563EB",
+        "alert-text": "#E6EDF7",
+        "alert-icon": "#60A5FA",
     },
     "light": {
         "bg": "#F4F8FF",
@@ -49,6 +55,12 @@ THEMES: dict[str, dict[str, str]] = {
         "placeholder": "#64748B",
         "hover": "rgba(37, 99, 235, 0.10)",
         "card-hover": "#F0F6FF",
+        "border-subtle": "#CBD5E1",
+        "icon-color": "#0F172A",
+        "alert-bg": "#EFF6FF",
+        "alert-border": "#2563EB",
+        "alert-text": "#1E3A8A",
+        "alert-icon": "#1D4ED8",
     },
 }
 
@@ -149,8 +161,12 @@ def get_styles(theme: str = "dark") -> str:
         font-weight: 600;
     }}
     [data-testid="stExpander"] summary :is(svg, [data-testid="stIconMaterial"]) {{
-        color: var(--ui-muted);
+        color: var(--ui-icon-color);
         fill: currentColor;
+    }}
+    [data-testid="stExpander"] summary svg[data-testid="stExpanderToggleIcon"] {{
+        color: var(--ui-icon-color) !important;
+        fill: var(--ui-icon-color) !important;
     }}
     [data-testid="stExpanderDetails"] {{
         background: var(--ui-surface);
@@ -183,12 +199,37 @@ def get_styles(theme: str = "dark") -> str:
     [data-testid="stChatInputTextArea"]::placeholder {{
         color: var(--ui-placeholder) !important;
     }}
+    /* Seta de envio: o testid fica no proprio <button>, por isso os
+       seletores cobrem o elemento e um possivel wrapper. */
+    [data-testid="stChatInputSubmitButton"]:not(:disabled),
     [data-testid="stChatInputSubmitButton"] button:not(:disabled) {{
         background: transparent !important;
         color: var(--ui-primary) !important;
     }}
+    [data-testid="stChatInputSubmitButton"]:not(:disabled):hover,
     [data-testid="stChatInputSubmitButton"] button:not(:disabled):hover {{
         background: var(--ui-hover) !important;
+    }}
+    [data-testid="stChatInputSubmitButton"]:not(:disabled) :is(svg, [data-testid^="stIcon"]),
+    [data-testid="stChatInputSubmitButton"] button:not(:disabled) :is(svg, [data-testid^="stIcon"]) {{
+        color: var(--ui-primary) !important;
+        fill: var(--ui-primary) !important;
+    }}
+    [data-testid="stChatInputSubmitButton"]:not(:disabled):hover :is(svg, [data-testid^="stIcon"]),
+    [data-testid="stChatInputSubmitButton"] button:not(:disabled):hover :is(svg, [data-testid^="stIcon"]) {{
+        color: var(--ui-primary-hover) !important;
+        fill: var(--ui-primary-hover) !important;
+    }}
+    /* Estado desabilitado (campo vazio): sem texto no icone, o Streamlit
+       usa a cor clara do tema escuro, invisivel no fundo claro. */
+    [data-testid="stChatInputSubmitButton"]:disabled,
+    [data-testid="stChatInputSubmitButton"] button:disabled {{
+        background: var(--ui-surface-alt) !important;
+    }}
+    [data-testid="stChatInputSubmitButton"]:disabled :is(svg, [data-testid^="stIcon"]),
+    [data-testid="stChatInputSubmitButton"] button:disabled :is(svg, [data-testid^="stIcon"]) {{
+        color: var(--ui-muted) !important;
+        fill: var(--ui-muted) !important;
     }}
 
     /* --- Botoes --- */
@@ -212,6 +253,16 @@ def get_styles(theme: str = "dark") -> str:
         background: var(--ui-primary-hover);
         border-color: var(--ui-primary-hover);
         color: var(--ui-on-primary);
+    }}
+    /* Texto branco dentro dos botoes primarios: o Streamlit envolve o rotulo
+       em p/span/div, que herdam cor propria do tema claro. */
+    [data-testid="stButton"] button[kind="primary"] :is(p, span, div),
+    [class*="st-key-"] button[kind="primary"] :is(p, span, div) {{
+        color: var(--ui-on-primary) !important;
+    }}
+    [data-testid="stButton"] button[kind="primary"]:hover:not(:disabled) :is(p, span, div),
+    [class*="st-key-"] button[kind="primary"]:hover:not(:disabled) :is(p, span, div) {{
+        color: var(--ui-on-primary) !important;
     }}
     [data-testid="stButton"] button[kind="tertiary"]:hover:not(:disabled) {{
         background: var(--ui-hover) !important;
@@ -240,10 +291,16 @@ def get_styles(theme: str = "dark") -> str:
     button[data-variant="segmented_control"] {{
         background: var(--ui-surface) !important;
         color: var(--ui-text) !important;
-        border-color: var(--ui-border) !important;
+        border-color: var(--ui-border-subtle) !important;
+    }}
+    button[data-variant="segmented_control"] :is(p, span, div) {{
+        color: var(--ui-text) !important;
     }}
     button[data-variant="segmented_control"]:hover:not(:disabled) {{
         background: var(--ui-card-hover) !important;
+        color: var(--ui-text) !important;
+    }}
+    button[data-variant="segmented_control"]:hover:not(:disabled) :is(p, span, div) {{
         color: var(--ui-text) !important;
     }}
     button[data-variant="segmented_control"][data-selected="true"] {{
@@ -251,9 +308,24 @@ def get_styles(theme: str = "dark") -> str:
         color: var(--ui-on-primary) !important;
         border-color: var(--ui-primary) !important;
     }}
+    button[data-variant="segmented_control"][data-selected="true"] :is(p, span, div) {{
+        color: var(--ui-on-primary) !important;
+    }}
     button[data-variant="segmented_control"][data-selected="true"]:hover:not(:disabled) {{
         background: var(--ui-primary-hover) !important;
         color: var(--ui-on-primary) !important;
+    }}
+    button[data-variant="segmented_control"][data-selected="true"]:hover:not(:disabled) :is(p, span, div) {{
+        color: var(--ui-on-primary) !important;
+    }}
+    /* Seletor de nivel: no app o seletor horizontal e um segmented control
+       (regra acima, texto branco no azul). Os radios verticais da barra
+       lateral mantem texto escuro: so o circulo fica azul. */
+    [data-testid="stRadioOption"] > div > div:first-child {{
+        border-color: var(--ui-border-subtle) !important;
+    }}
+    [data-testid="stRadioOption"] :is(p, span, div) {{
+        color: var(--ui-text) !important;
     }}
 
     /* --- Mensagens do chat --- */
@@ -293,6 +365,22 @@ def get_styles(theme: str = "dark") -> str:
         background: var(--ui-surface) !important;
         color: var(--ui-text) !important;
         border: 1px solid var(--ui-border);
+    }}
+
+    /* --- Alertas (st.info, st.warning, st.error, st.success) --- */
+    [data-testid="stAlert"] {{
+        background: var(--ui-alert-bg) !important;
+        border: 1px solid var(--ui-alert-border) !important;
+        border-left: 4px solid var(--ui-alert-border) !important;
+        color: var(--ui-alert-text) !important;
+    }}
+    [data-testid="stAlert"] :is(p, span, div, a, li):not([data-testid="stAlertDynamicIcon"]) {{
+        color: var(--ui-alert-text) !important;
+    }}
+    [data-testid="stAlert"] :is(svg, [data-testid^="stIcon"]),
+    [data-testid="stAlertDynamicIcon"] {{
+        color: var(--ui-alert-icon) !important;
+        fill: currentColor;
     }}
 
     /* --- Avaliacao rapida (feedback) --- */
@@ -394,6 +482,18 @@ def get_styles(theme: str = "dark") -> str:
         display: flex !important;
         visibility: visible !important;
         z-index: 999999 !important;
+    }}
+    /* --- Setas de recolher/expandir: visiveis no fundo claro da sidebar --- */
+    [data-testid="stSidebarCollapseButton"] svg,
+    [data-testid="stExpandSidebarButton"] svg,
+    [data-testid="collapsedControl"] svg,
+    [data-testid="stSidebarCollapsedControl"] svg {{
+        color: var(--ui-icon-color) !important;
+        fill: var(--ui-icon-color) !important;
+    }}
+    [data-testid="stSidebarCollapseButton"] :is(p, span),
+    [data-testid="stExpandSidebarButton"] :is(p, span) {{
+        color: var(--ui-icon-color) !important;
     }}
     </style>
     """
