@@ -13,6 +13,21 @@ CHAVES_NOVAS = (
     "alert-icon",
 )
 
+CHAVES_ALERTA_TIPO = (
+    "error-bg",
+    "error-border",
+    "error-text",
+    "error-icon",
+    "success-bg",
+    "success-border",
+    "success-text",
+    "success-icon",
+    "warning-bg",
+    "warning-border",
+    "warning-text",
+    "warning-icon",
+)
+
 SELETORES_OBRIGATORIOS = (
     # Bug 1: seletor horizontal de nivel (segmented control) ativo com texto branco.
     'button[data-variant="segmented_control"][data-selected="true"] :is(p, span, div)',
@@ -29,6 +44,12 @@ SELETORES_OBRIGATORIOS = (
     '[data-testid="stChatInputSubmitButton"]:disabled :is(svg, [data-testid^="stIcon"])',
 )
 
+SELETORES_ALERTA_TIPO = (
+    '[data-testid="stAlert"]:has([data-testid="stAlertContentError"])',
+    '[data-testid="stAlert"]:has([data-testid="stAlertContentSuccess"])',
+    '[data-testid="stAlert"]:has([data-testid="stAlertContentWarning"])',
+)
+
 
 class TestPaleta:
     def test_tema_claro_possui_as_chaves_novas(self):
@@ -40,6 +61,12 @@ class TestPaleta:
         # Sem estas chaves o CSS lancaria variavel indefinida no modo escuro.
         for chave in CHAVES_NOVAS:
             assert chave in THEMES["dark"], f"chave ausente no tema escuro: {chave}"
+
+    def test_temas_possuem_chaves_de_alerta_por_tipo(self):
+        for tema in ("light", "dark"):
+            for chave in CHAVES_ALERTA_TIPO:
+                assert chave in THEMES[tema], f"chave ausente no tema {tema}: {chave}"
+                assert THEMES[tema][chave].startswith("#")
 
     def test_valores_do_modo_claro(self):
         claro = THEMES["light"]
@@ -69,6 +96,21 @@ class TestPaleta:
         texto_lum = luminancia(claro["alert-text"])
         contraste = (max(claro_lum, texto_lum) + 0.05) / (min(claro_lum, texto_lum) + 0.05)
         assert contraste >= 4.5
+
+    def test_erro_usa_vermelho_com_texto_branco(self):
+        for tema in ("light", "dark"):
+            paleta = THEMES[tema]
+            assert paleta["error-text"] == "#FFFFFF"
+            assert paleta["error-icon"] == "#FFFFFF"
+            assert paleta["error-bg"].startswith("#")
+
+            def luminancia(hex_color: str) -> float:
+                canais = [int(hex_color[pos : pos + 2], 16) / 255 for pos in (1, 3, 5)]
+                linear = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in canais]
+                return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+            contraste = (1.0 + 0.05) / (luminancia(paleta["error-bg"]) + 0.05)
+            assert contraste >= 4.5, f"contraste insuficiente no erro ({tema}): {contraste}"
 
     def test_texto_branco_sobre_azul_primario(self):
         # on-primary branco sobre primary #2563EB: contraste > 4.5:1 (AA).
@@ -100,12 +142,14 @@ class TestCssGerado:
         css = get_styles("light")
         for seletor in SELETORES_OBRIGATORIOS:
             assert seletor in css, f"seletor ausente: {seletor}"
+        for seletor in SELETORES_ALERTA_TIPO:
+            assert seletor in css, f"seletor ausente: {seletor}"
 
     def test_cores_forcadas_com_important(self):
         css = get_styles("light")
         # Regras de contraste precisam vencer os estilos nativos do Streamlit.
         blocos = re.findall(r"[^{}]+\{[^}]*\}", css)
-        for seletor in SELETORES_OBRIGATORIOS:
+        for seletor in (*SELETORES_OBRIGATORIOS, *SELETORES_ALERTA_TIPO):
             bloco = next((b for b in blocos if seletor in b), None)
             assert bloco is not None, f"bloco nao encontrado: {seletor}"
             assert "!important" in bloco, f"sem !important: {seletor}"
@@ -115,6 +159,10 @@ class TestCssGerado:
         assert "var(--ui-alert-bg)" in css
         assert "var(--ui-alert-text)" in css
         assert "var(--ui-alert-icon)" in css
+        assert "var(--ui-error-bg)" in css
+        assert "var(--ui-error-text)" in css
+        assert "var(--ui-success-bg)" in css
+        assert "var(--ui-warning-bg)" in css
 
     def test_setas_usam_variavel_de_icone(self):
         css = get_styles("light")
