@@ -89,3 +89,24 @@ def test_endpoint_survey_registra_e_bloqueia_duplicado(monkeypatch, tmp_path):
         row = conn.execute("SELECT session_ref FROM survey_responses").fetchone()
     assert row["session_ref"] != "sessao-abc"
     assert len(row["session_ref"]) == 24
+
+
+def test_survey_persiste_apos_reinicio_do_repositorio(tmp_path):
+    db_path = str(tmp_path / "persist.db")
+    repo = SQLiteChatHistoryRepository(db_path=db_path)
+    repo.save_survey_response(
+        survey_type="session",
+        module_id=None,
+        consent_accepted=True,
+        clarity_score=4,
+        usability_score=5,
+        trust_score=4,
+        session_id="sessao-persist",
+    )
+
+    # simula reinicio do app/processo
+    repo2 = SQLiteChatHistoryRepository(db_path=db_path)
+    assert repo2.survey_already_answered(repo2._survey_session_ref("sessao-persist"), "session") is True
+    with repo2._connect() as conn:
+        count = conn.execute("SELECT COUNT(*) FROM survey_responses").fetchone()[0]
+    assert count == 1

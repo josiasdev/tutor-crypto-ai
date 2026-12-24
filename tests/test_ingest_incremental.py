@@ -76,3 +76,39 @@ def test_coletar_estado_atual_usa_relpath_e_hash(tmp_path, monkeypatch):
     assert chave in estado
     assert estado[chave]["sha256"] == calcular_sha256(pdf)
     assert estado[chave]["axis"] == "01_Tecnologia_Blockchain"
+
+
+def test_remocao_chama_delete_por_source(monkeypatch, tmp_path):
+    import src.infrastructure.document_loaders.ingest_data as ingest
+
+    chamadas = []
+
+    class FakeDB:
+        def delete(self, where=None):
+            chamadas.append(where)
+
+    monkeypatch.setattr(ingest, "DATA_PATH", tmp_path / "data")
+    db = FakeDB()
+    ingest._remover_documentos_por_source(db, "/tmp/data/eixo/a.pdf")
+
+    assert chamadas == [{"source": "/tmp/data/eixo/a.pdf"}]
+
+
+def test_cenario_pre_piloto_adiciona_modifica_remove(tmp_path):
+    # estado anterior: a.pdf, b.pdf
+    anterior = {
+        "eixo/a.pdf": {"sha256": "hash-a", "source": "/tmp/a.pdf", "axis": "eixo"},
+        "eixo/b.pdf": {"sha256": "hash-b", "source": "/tmp/b.pdf", "axis": "eixo"},
+    }
+    # estado atual: a.pdf modificado, b.pdf removido, c.pdf novo
+    atual = {
+        "eixo/a.pdf": {"sha256": "hash-a2", "source": "/tmp/a.pdf", "axis": "eixo"},
+        "eixo/c.pdf": {"sha256": "hash-c", "source": "/tmp/c.pdf", "axis": "eixo"},
+    }
+
+    delta = diff_manifest(atual, anterior)
+
+    assert delta["novos"] == ["eixo/c.pdf"]
+    assert delta["modificados"] == ["eixo/a.pdf"]
+    assert delta["removidos"] == ["eixo/b.pdf"]
+    assert delta["inalterados"] == []
