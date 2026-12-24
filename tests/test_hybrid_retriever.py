@@ -92,7 +92,7 @@ class TestHybridRetriever:
 
         assert len(resultados) == 1
         assert resultados[0][1] == 0.9
-        vector_fn.assert_called_once_with("bitcoin")
+        vector_fn.assert_called_once_with("bitcoin", 3)
         assert store.get_calls == 0
 
     def test_modo_bm25_ordena_por_relevancia_lexica(self):
@@ -153,6 +153,20 @@ class TestHybridRetriever:
 
         assert len(resultados) == 1
         assert resultados[0][1] == 0.5
+
+    def test_vector_search_fn_pode_receber_k(self):
+        store = FakeVectorstore([])
+        dense = [(_doc("bitcoin usa prova de trabalho"), 0.7)]
+
+        def vector_fn(query, k):
+            assert k == 5
+            return dense
+
+        retriever = HybridRetriever(vectorstore=store, vector_search_fn=vector_fn, top_k=3)
+
+        resultados = retriever.search("bitcoin", mode="vector", k=5)
+
+        assert resultados == dense
 
 
 class TestIntegracaoRagService:
