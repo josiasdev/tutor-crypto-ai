@@ -4,20 +4,24 @@ from pydantic import BaseModel, Field, model_validator
 
 
 class SourceItem(BaseModel):
+    """Fragmento de documento utilizado como fonte da resposta."""
+
     file: str = Field(default="", description="Nome do arquivo de origem")
-    page: Optional[int] = Field(default=None, description="Pagina do documento")
-    axis: Optional[str] = Field(default=None, description="Eixo tematico")
-    score: Optional[float] = Field(default=None, description="Escore de relevancia")
-    excerpt: Optional[str] = Field(default=None, description="Trecho literal recuperado do chunk")
+    page: Optional[int] = Field(default=None, description="Página do documento")
+    axis: Optional[str] = Field(default=None, description="Eixo temático")
+    score: Optional[float] = Field(default=None, description="Escore de relevância do fragmento")
+    excerpt: Optional[str] = Field(default=None, description="Trecho literal recuperado do fragmento do documento")
 
 
 class ChatRequest(BaseModel):
-    pergunta: Optional[str] = Field(default=None, description="Pergunta do usuario sobre Criptomoedas e Tecnologia Blockchain")
-    nivel: str = Field(default="Iniciante", description="Nivel de conhecimento: 'Iniciante' ou 'Avancado'")
-    mode: str = Field(default="Explicativo", description="Modo de estudo: 'Explicativo' ou 'Socratico'")
-    session_id: Optional[str] = Field(default=None, description="Identificador da sessao")
-    question: Optional[str] = Field(default=None, description="Alias para pergunta")
-    level: Optional[str] = Field(default=None, description="Alias para nivel")
+    """Requisição de pergunta enviada ao tutor."""
+
+    pergunta: Optional[str] = Field(default=None, description="Pergunta do usuário sobre Criptomoedas e Tecnologia Blockchain")
+    nivel: str = Field(default="Iniciante", description="Nível de conhecimento: 'Iniciante' ou 'Avançado'")
+    mode: str = Field(default="Explicativo", description="Modo de estudo: 'Explicativo' ou 'Socrático'")
+    session_id: Optional[str] = Field(default=None, description="Identificador da sessão da conversa")
+    question: Optional[str] = Field(default=None, description="Alias em inglês de 'pergunta', mantido por compatibilidade")
+    level: Optional[str] = Field(default=None, description="Alias em inglês de 'nivel', mantido por compatibilidade")
 
     @model_validator(mode="before")
     @classmethod
@@ -49,13 +53,15 @@ class ChatRequest(BaseModel):
 
 
 class ChatResponse(BaseModel):
-    resposta: str
-    answer: Optional[str] = None
-    level: str = "Iniciante"
-    mode: str = "Explicativo"
-    grounded: bool = False
-    sources: List[SourceItem] = Field(default_factory=list)
-    session_id: Optional[str] = None
+    """Resposta completa do tutor para uma pergunta."""
+
+    resposta: str = Field(description="Resposta do tutor em texto corrido")
+    answer: Optional[str] = Field(default=None, description="Alias em inglês da resposta, mantido por compatibilidade")
+    level: str = Field(default="Iniciante", description="Nível usado na resposta: Iniciante ou Avançado")
+    mode: str = Field(default="Explicativo", description="Modo de estudo usado: Explicativo ou Socrático")
+    grounded: bool = Field(default=False, description="Indica se a resposta foi ancorada nas fontes recuperadas")
+    sources: List[SourceItem] = Field(default_factory=list, description="Fontes utilizadas para construir a resposta")
+    session_id: Optional[str] = Field(default=None, description="Identificador da sessão da conversa")
 
     @model_validator(mode="after")
     def _sync_answer(self):
@@ -67,10 +73,12 @@ class ChatResponse(BaseModel):
 
 
 class FeedbackRequest(BaseModel):
-    session_id: str = Field(..., description="Identificador da sessao")
-    message_id: Optional[int] = Field(default=None, description="Identificador da mensagem")
-    rating: str = Field(..., description="Avaliacao: util ou nao_util")
-    comment: Optional[str] = Field(default=None, description="Comentario opcional")
+    """Avaliação do usuário sobre uma resposta do tutor."""
+
+    session_id: str = Field(..., description="Identificador da sessão da conversa")
+    message_id: Optional[int] = Field(default=None, description="Identificador da mensagem avaliada")
+    rating: str = Field(..., description="Avaliação: 'util' ou 'nao_util'")
+    comment: Optional[str] = Field(default=None, description="Comentário opcional do usuário")
 
     @model_validator(mode="after")
     def _validate_rating(self):
@@ -85,42 +93,54 @@ class FeedbackRequest(BaseModel):
 
 
 class FeedbackResponse(BaseModel):
-    status: str
-    feedback_id: int
+    """Confirmação do registro do feedback."""
+
+    status: str = Field(description="Status do registro: 'ok'")
+    feedback_id: int = Field(description="Identificador do feedback registrado")
 
 
 class SessionMessage(BaseModel):
-    id: int
-    session_id: str
-    pergunta: str
-    resposta: str
-    nivel: str
-    mode: str
-    grounded: bool
-    sources: List[SourceItem] = Field(default_factory=list)
-    feedback: Optional[str] = None
-    created_at: str
+    """Mensagem salva no histórico da conversa."""
+
+    id: int = Field(description="Identificador da mensagem")
+    session_id: str = Field(description="Identificador da sessão da conversa")
+    pergunta: str = Field(description="Pergunta feita pelo usuário")
+    resposta: str = Field(description="Resposta do tutor")
+    nivel: str = Field(description="Nível usado na conversa: Iniciante ou Avançado")
+    mode: str = Field(description="Modo de estudo usado: Explicativo ou Socrático")
+    grounded: bool = Field(description="Indica se a resposta foi ancorada nas fontes recuperadas")
+    sources: List[SourceItem] = Field(default_factory=list, description="Fontes citadas na resposta")
+    feedback: Optional[str] = Field(default=None, description="Feedback registrado: 'util' ou 'nao_util'")
+    created_at: str = Field(description="Data e hora de criação da mensagem")
 
 
 class SessionHistoryResponse(BaseModel):
-    session_id: str
-    messages: List[SessionMessage] = Field(default_factory=list)
+    """Histórico completo de uma conversa."""
+
+    session_id: str = Field(description="Identificador da sessão da conversa")
+    messages: List[SessionMessage] = Field(default_factory=list, description="Mensagens da conversa, na ordem em que foram criadas")
 
 
 class SessionSummary(BaseModel):
-    session_id: str
-    title: str = ""
-    created_at: str = ""
-    updated_at: str = ""
-    message_count: int = 0
+    """Resumo de uma conversa salva."""
+
+    session_id: str = Field(description="Identificador da sessão da conversa")
+    title: str = Field(default="", description="Título da conversa")
+    created_at: str = Field(default="", description="Data e hora de criação da conversa")
+    updated_at: str = Field(default="", description="Data e hora da última atualização")
+    message_count: int = Field(default=0, description="Número de mensagens na conversa")
 
 
 class SessionListResponse(BaseModel):
-    sessions: List[SessionSummary] = Field(default_factory=list)
+    """Lista de conversas salvas."""
+
+    sessions: List[SessionSummary] = Field(default_factory=list, description="Conversas salvas")
 
 
 class SessionRenameRequest(BaseModel):
-    title: str = Field(..., description="Novo titulo da conversa (1 a 80 caracteres)")
+    """Novo título para uma conversa."""
+
+    title: str = Field(..., description="Novo título da conversa (1 a 80 caracteres)")
 
     @model_validator(mode="after")
     def _normalize_title(self):
@@ -132,8 +152,10 @@ class SessionRenameRequest(BaseModel):
 
 
 class QuizGenerateRequest(BaseModel):
-    module_id: str = Field(..., description="Identificador do modulo: modulo_1 a modulo_5")
-    level: str = Field(default="Iniciante", description="Nivel: 'Iniciante' ou 'Avancado'")
+    """Requisição de geração de pergunta de quiz."""
+
+    module_id: str = Field(..., description="Identificador do módulo: modulo_1 a modulo_5")
+    level: str = Field(default="Iniciante", description="Nível: 'Iniciante' ou 'Avançado'")
 
     @model_validator(mode="after")
     def _normalize_level(self):
@@ -145,16 +167,20 @@ class QuizGenerateRequest(BaseModel):
 
 
 class QuizGenerateResponse(BaseModel):
-    quiz_id: str
-    module_id: str
-    question: str
+    """Pergunta de quiz gerada."""
+
+    quiz_id: str = Field(description="Identificador único da pergunta gerada")
+    module_id: str = Field(description="Identificador do módulo da pergunta")
+    question: str = Field(description="Enunciado da pergunta")
     options: Dict[str, str] = Field(default_factory=dict, description="Alternativas A a D")
-    sources: List[SourceItem] = Field(default_factory=list)
+    sources: List[SourceItem] = Field(default_factory=list, description="Fontes usadas na pergunta")
 
 
 class QuizAnswerRequest(BaseModel):
-    session_id: str = Field(..., description="Identificador da sessao")
-    module_id: str = Field(..., description="Identificador do modulo")
+    """Resposta do usuário para uma pergunta de quiz."""
+
+    session_id: str = Field(..., description="Identificador da sessão da conversa")
+    module_id: str = Field(..., description="Identificador do módulo")
     quiz_id: str = Field(..., description="Identificador da pergunta gerada")
     selected_option: str = Field(..., description="Alternativa escolhida: A, B, C ou D")
 
@@ -167,22 +193,28 @@ class QuizAnswerRequest(BaseModel):
 
 
 class ModuleProgress(BaseModel):
-    session_id: str
-    module_id: str
-    attempts: int = 0
-    correct_answers: int = 0
-    completed: bool = False
-    updated_at: str = ""
+    """Progresso de uma sessão em um módulo da trilha."""
+
+    session_id: str = Field(description="Identificador da sessão da conversa")
+    module_id: str = Field(description="Identificador do módulo")
+    attempts: int = Field(default=0, description="Número de tentativas no módulo")
+    correct_answers: int = Field(default=0, description="Número de acertos no módulo")
+    completed: bool = Field(default=False, description="Indica se o módulo foi concluído")
+    updated_at: str = Field(default="", description="Data e hora da última atualização")
 
 
 class QuizAnswerResponse(BaseModel):
-    correct: bool
-    correct_option: str
-    explanation: str = ""
-    sources: List[SourceItem] = Field(default_factory=list)
-    progress: Optional[ModuleProgress] = None
+    """Resultado da resposta a uma pergunta de quiz."""
+
+    correct: bool = Field(description="Indica se a resposta está correta")
+    correct_option: str = Field(description="Alternativa correta: A, B, C ou D")
+    explanation: str = Field(default="", description="Explicação da resposta correta")
+    sources: List[SourceItem] = Field(default_factory=list, description="Fontes da pergunta")
+    progress: Optional[ModuleProgress] = Field(default=None, description="Progresso atualizado do módulo")
 
 
 class ProgressResponse(BaseModel):
-    session_id: str
-    modules: List[ModuleProgress] = Field(default_factory=list)
+    """Progresso da sessão em todos os módulos da trilha."""
+
+    session_id: str = Field(description="Identificador da sessão da conversa")
+    modules: List[ModuleProgress] = Field(default_factory=list, description="Progresso por módulo")
