@@ -1,3 +1,4 @@
+import json
 import os
 import uuid
 from pathlib import Path
@@ -5,10 +6,11 @@ from typing import Optional
 
 import requests as http_requests
 from fastapi import Depends, FastAPI, HTTPException
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from src.application.dtos import ChatRequest, ChatResponse, FeedbackRequest, FeedbackResponse, SessionHistoryResponse
-from src.application.use_cases import ChatTutorUseCase
+from src.application.use_cases import ChatTutorUseCase, ChatTutorStreamUseCase
 from src.infrastructure.persistence.session_repository import SQLiteChatHistoryRepository
 from src.infrastructure.rag_service import TutorRAGService
 from src.presentation.auth import create_session_token, get_optional_session_token
@@ -25,6 +27,10 @@ history_repository = SQLiteChatHistoryRepository()
 
 def get_chat_use_case():
     return ChatTutorUseCase(rag_service=rag_service_instance, history_repository=history_repository)
+
+
+def get_chat_stream_use_case():
+    return ChatTutorStreamUseCase(rag_service=rag_service_instance, history_repository=history_repository)
 
 
 class AuthTokenRequest(BaseModel):
@@ -51,6 +57,32 @@ async def chat_com_tutor(
                 detail="Servico de IA indisponivel no momento. Verifique se o Ollama esta em execucao e tente novamente.",
             )
         raise HTTPException(status_code=500, detail=f"Erro interno ao processar a solicitacao: {message}")
+
+
+@app.post("/api/v1/chat/stream")
+async def chat_stream_com_tutor(
+    request: ChatRequest,
+    use_case: ChatTutorStreamUseCase = Depends(get_chat_stream_use_case),
+    _token_payload: Optional[dict] = Depends(get_optional_session_token),
+):
+    """Endpoint de chat em streaming (Server-Sent Events).
+
+    Formato de cada evento: data: {"type": "meta"|"token"|"done"|"error", ...}
+    """
+
+    def event_generator():
+        try:
+            for event in use_case.executar_stream(request):
+                yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+        except Exception as exc:
+            erro = {"type": "error", "message": str(exc)}
+            yield f"data: {json.dumps(erro, ensure_ascii=False)}\n\n"
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @app.get("/api/v1/sessions/{session_id}/messages", response_model=SessionHistoryResponse)

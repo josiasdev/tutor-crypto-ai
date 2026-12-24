@@ -1,3 +1,4 @@
+import json
 import uuid
 
 import requests
@@ -19,6 +20,7 @@ st.set_page_config(
 
 API_BASE_URL = "http://localhost:8000"
 API_CHAT_URL = f"{API_BASE_URL}/api/v1/chat"
+API_CHAT_STREAM_URL = f"{API_BASE_URL}/api/v1/chat/stream"
 API_HEALTH_URL = f"{API_BASE_URL}/health"
 API_FEEDBACK_URL = f"{API_BASE_URL}/api/v1/feedback"
 
@@ -95,6 +97,45 @@ def _clear_backend_session(session_id: str):
         requests.delete(f"{API_BASE_URL}/api/v1/sessions/{session_id}", timeout=4)
     except requests.exceptions.RequestException:
         pass
+
+
+def _stream_from_api(payload: dict, holder: dict):
+    """Consome o endpoint SSE e rende os tokens para st.write_stream.
+
+    Guarda em `holder` os eventos auxiliares (meta, done e error) para uso
+    posterior pelo fluxo principal.
+    """
+    try:
+        with requests.post(API_CHAT_STREAM_URL, json=payload, stream=True, timeout=120) as resp:
+            if resp.status_code != 200:
+                detail = resp.text
+                try:
+                    detail = resp.json().get("detail", detail)
+                except Exception:
+                    pass
+                holder["error"] = f"Erro na API ({resp.status_code}): {detail}"
+                return
+
+            for raw_line in resp.iter_lines(decode_unicode=True):
+                if not raw_line or not raw_line.startswith("data:"):
+                    continue
+                try:
+                    event = json.loads(raw_line[5:].strip())
+                except ValueError:
+                    continue
+                etype = event.get("type")
+                if etype == "meta":
+                    holder["meta"] = event
+                elif etype == "token":
+                    yield event.get("content", "")
+                elif etype == "done":
+                    holder["message_id"] = event.get("message_id")
+                elif etype == "error":
+                    holder["error"] = event.get("message", "Erro desconhecido no stream.")
+    except requests.exceptions.RequestException:
+        holder["error"] = (
+            "Serviço indisponível no momento. Verifique se a API FastAPI está em execução na porta 8000."
+        )
 
 
 def submit_prompt(prompt_text: str):
@@ -330,36 +371,30 @@ else:
             st.markdown(prompt_to_process)
         st.session_state.messages.append({"role": "user", "content": prompt_to_process})
 
+        payload = {
+            "pergunta": prompt_to_process,
+            "nivel": nivel_selecionado,
+            "mode": mode_api,
+            "session_id": session_id,
+        }
+        holder: dict = {}
         with st.chat_message("assistant"):
-            with st.spinner(f"Consultando a base ({nivel_selecionado}, {modo_selecionado})..."):
-                try:
-                    payload = {
-                        "pergunta": prompt_to_process,
-                        "nivel": nivel_selecionado,
-                        "mode": mode_api,
-                        "session_id": session_id,
-                    }
-                    response = requests.post(API_CHAT_URL, json=payload, timeout=90)
+            try:
+                texto_resposta = st.write_stream(_stream_from_api, payload, holder) or ""
+            except Exception:
+                holder.setdefault("error", "Falha ao receber a resposta em streaming.")
+                texto_resposta = ""
 
-                    if response.status_code == 200:
-                        data = response.json()
-                        texto_resposta = data.get("resposta") or data.get("answer", "")
-                        assistant_msg = {
-                            "role": "assistant",
-                            "content": texto_resposta,
-                            "grounded": data.get("grounded", False),
-                            "sources": data.get("sources", []),
-                            "message_id": None,
-                        }
-                        st.markdown(texto_resposta)
-                        st.session_state.messages.append(assistant_msg)
-                        st.rerun()
-                    else:
-                        detail = response.text
-                        try:
-                            detail = response.json().get("detail", detail)
-                        except Exception:
-                            pass
-                        st.error(f"Erro na API ({response.status_code}): {detail}")
-                except requests.exceptions.RequestException:
-                    st.error("Serviço indisponível no momento. Verifique se a API FastAPI está em execução na porta 8000.")
+            if holder.get("error"):
+                st.error(holder["error"])
+            else:
+                meta = holder.get("meta", {})
+                assistant_msg = {
+                    "role": "assistant",
+                    "content": texto_resposta,
+                    "grounded": bool(meta.get("grounded", False)),
+                    "sources": meta.get("sources", []),
+                    "message_id": holder.get("message_id"),
+                }
+                st.session_state.messages.append(assistant_msg)
+                st.rerun()

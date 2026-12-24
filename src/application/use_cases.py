@@ -1,5 +1,5 @@
 import uuid
-from typing import Optional
+from typing import Optional, List, Dict, Any
 
 from src.application.dtos import ChatRequest, ChatResponse
 from src.infrastructure.rag_service import TutorRAGService
@@ -59,3 +59,68 @@ class ChatTutorUseCase:
                 pass
 
         return response
+
+
+class ChatTutorStreamUseCase:
+    """Caso de uso de chat com resposta em streaming (eventos meta/token/done)."""
+
+    def __init__(self, rag_service, history_repository=None):
+        self.rag_service = rag_service
+        self.history_repository = history_repository
+
+    def executar_stream(self, request: ChatRequest):
+        """Gera os eventos SSE da conversa e persiste a resposta ao final.
+
+        Ordem dos eventos: meta, um ou mais token e done (com message_id).
+        Em caso de falha no meio do stream, emite um evento `error`.
+        """
+        session_id = request.session_id or str(uuid.uuid4())
+        answer_parts: List[str] = []
+        meta: Dict[str, Any] = {
+            "grounded": False,
+            "sources": [],
+            "rewritten_query": request.pergunta,
+        }
+
+        stream_fn = getattr(self.rag_service, "stream_answer", None)
+        if stream_fn is None:
+            yield {"type": "error", "message": "Servico de IA sem suporte a streaming."}
+            return
+
+        try:
+            for event in stream_fn(pergunta=request.pergunta, nivel=request.nivel, mode=request.mode):
+                etype = event.get("type")
+                if etype == "meta":
+                    meta = event
+                    yield {
+                        "type": "meta",
+                        "grounded": bool(event.get("grounded", False)),
+                        "sources": event.get("sources", []),
+                        "rewritten_query": event.get("rewritten_query", request.pergunta),
+                        "session_id": session_id,
+                    }
+                elif etype == "token":
+                    content = event.get("content", "")
+                    answer_parts.append(content)
+                    yield {"type": "token", "content": content}
+        except Exception as exc:
+            yield {"type": "error", "message": str(exc)}
+            return
+
+        answer = "".join(answer_parts)
+        message_id = None
+        if self.history_repository is not None:
+            try:
+                message_id = self.history_repository.save_message(
+                    session_id=session_id,
+                    pergunta=request.pergunta,
+                    resposta=answer,
+                    nivel=request.nivel,
+                    mode=request.mode,
+                    grounded=bool(meta.get("grounded", False)),
+                    sources=meta.get("sources", []),
+                )
+            except Exception:
+                # Persistencia de historico nao deve impedir o stream.
+                message_id = None
+        yield {"type": "done", "message_id": message_id}

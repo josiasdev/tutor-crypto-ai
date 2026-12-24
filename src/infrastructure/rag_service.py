@@ -1,5 +1,5 @@
 import os
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Iterator, Optional
 
 from langchain_ollama import ChatOllama, OllamaEmbeddings
 from langchain_chroma import Chroma
@@ -104,6 +104,9 @@ class TutorRAGService:
             | StrOutputParser()
         )
 
+        # Chain de geracao usada pelo streaming (prompt | llm, sem parser).
+        self.generation_chain = self.prompt | self.llm
+
     def _recuperar_com_score(self, pergunta: str) -> List[Any]:
         # Preferencia: relevance scores (0..1, maior = melhor)
         try:
@@ -163,3 +166,56 @@ class TutorRAGService:
         """Compatibilidade: retorna apenas texto."""
         resultado = self.gerar_resposta_com_fontes(pergunta=pergunta, nivel=nivel, mode="Explicativo")
         return resultado["answer"]
+
+    def stream_answer(
+        self,
+        pergunta: str,
+        nivel: str,
+        mode: str = "Explicativo",
+        history: Optional[List[Dict[str, str]]] = None,
+    ) -> Iterator[Dict[str, Any]]:
+        """Gera a resposta em streaming como um gerador de eventos.
+
+        Eventos emitidos:
+        - meta: ancoragem (grounded), fontes e consulta efetivamente usada;
+        - token: fragmentos progressivos do texto gerado pelo LLM.
+
+        O evento `done` (com o message_id) e emitido pelo caso de uso ao
+        final do gerador. Quando nenhum chunk atinge o limiar de relevancia,
+        emite `meta` com grounded False e um unico token com a recusa
+        pedagogica padronizada, sem chamar o LLM.
+        """
+        docs_scores = self._recuperar_com_score(pergunta)
+        relevantes = self._filtrar_por_limiar(docs_scores)
+
+        if not relevantes:
+            yield {
+                "type": "meta",
+                "grounded": False,
+                "sources": [],
+                "rewritten_query": pergunta,
+            }
+            yield {"type": "token", "content": REFUSAL_MESSAGE}
+            return
+
+        context = formatar_docs([doc for doc, _ in relevantes])
+        sources = [_source_from_doc(doc, score) for doc, score in relevantes]
+        yield {
+            "type": "meta",
+            "grounded": True,
+            "sources": sources,
+            "rewritten_query": pergunta,
+        }
+
+        # Chain LCEL em modo streaming (token a token).
+        chain = self.generation_chain
+        inputs = {
+            "input": pergunta,
+            "nivel_usuario": nivel,
+            "modo_estudo": mode,
+            "context": context,
+        }
+        for chunk in chain.stream(inputs):
+            text = chunk if isinstance(chunk, str) else getattr(chunk, "content", "")
+            if text:
+                yield {"type": "token", "content": text}
