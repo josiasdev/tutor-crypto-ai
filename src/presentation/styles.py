@@ -391,6 +391,79 @@ def get_styles(theme: str = "dark") -> str:
         border: 1px solid var(--ui-border);
     }}
 
+    /* Menu da conversa (popover da sidebar): gatilho, renomear e exportar
+       no mesmo azul da conversa ativa, com texto branco. */
+    [data-testid="stPopover"] button {{
+        background: var(--ui-surface) !important;
+        color: var(--ui-text) !important;
+        border: 1px solid var(--ui-border) !important;
+    }}
+    [data-testid="stPopover"] button :is(span, svg, p, div) {{
+        color: var(--ui-text) !important;
+        fill: currentColor !important;
+    }}
+    [data-testid="stPopover"] button:hover {{
+        background: var(--ui-card-hover) !important;
+        border-color: var(--ui-primary) !important;
+    }}
+    [data-testid="stSidebar"] [data-testid="stHorizontalBlock"]:has([data-testid="stButton"] button[kind="primary"]) [data-testid="stPopover"] button {{
+        background: var(--ui-primary) !important;
+        color: var(--ui-on-primary) !important;
+        border: 1px solid var(--ui-primary) !important;
+    }}
+    [data-testid="stSidebar"] [data-testid="stHorizontalBlock"]:has([data-testid="stButton"] button[kind="primary"]) [data-testid="stPopover"] button :is(span, svg, p, div) {{
+        color: var(--ui-on-primary) !important;
+        fill: currentColor !important;
+    }}
+    [data-testid="stSidebar"] [data-testid="stHorizontalBlock"]:has([data-testid="stButton"] button[kind="primary"]) [data-testid="stPopover"] button:hover {{
+        background: var(--ui-primary-hover) !important;
+        border-color: var(--ui-primary-hover) !important;
+        color: var(--ui-on-primary) !important;
+    }}
+    [data-testid="stSidebar"] [data-testid="stHorizontalBlock"]:has([data-testid="stButton"] button[kind="primary"]) [data-testid="stPopover"] button:focus-visible {{
+        outline: 2px solid var(--ui-link) !important;
+        outline-offset: 2px;
+    }}
+
+    /* Campo de renomear dentro do popover: fundo azul, texto/cursor brancos. */
+    [data-testid="stPopoverBody"] [data-testid="stTextInputRootElement"],
+    [data-testid="stPopoverBody"] [data-testid="stTextInput"] div[data-baseweb="input"],
+    [data-testid="stPopoverBody"] [data-testid="stTextInput"] div[data-baseweb="base-input"] {{
+        background: var(--ui-primary) !important;
+        border-color: var(--ui-primary-hover) !important;
+    }}
+    [data-testid="stPopoverBody"] [data-testid="stTextInput"] input {{
+        background: transparent !important;
+        color: var(--ui-on-primary) !important;
+        -webkit-text-fill-color: var(--ui-on-primary) !important;
+        caret-color: var(--ui-on-primary) !important;
+    }}
+    [data-testid="stPopoverBody"] [data-testid="stTextInput"] input::placeholder {{
+        color: rgba(255, 255, 255, 0.82) !important;
+        -webkit-text-fill-color: rgba(255, 255, 255, 0.82) !important;
+        opacity: 1 !important;
+    }}
+
+    /* Botao "Exportar Markdown" no popover: azul com texto branco legivel. */
+    [data-testid="stPopoverBody"] [data-testid="stDownloadButton"] button {{
+        background: var(--ui-primary) !important;
+        color: var(--ui-on-primary) !important;
+        border: 1px solid var(--ui-primary) !important;
+    }}
+    [data-testid="stPopoverBody"] [data-testid="stDownloadButton"] button :is(p, span, div, svg) {{
+        color: var(--ui-on-primary) !important;
+        fill: currentColor !important;
+    }}
+    [data-testid="stPopoverBody"] [data-testid="stDownloadButton"] button:hover:not(:disabled) {{
+        background: var(--ui-primary-hover) !important;
+        border-color: var(--ui-primary-hover) !important;
+        color: var(--ui-on-primary) !important;
+    }}
+    [data-testid="stPopoverBody"] [data-testid="stDownloadButton"] button:focus-visible {{
+        outline: 2px solid var(--ui-link) !important;
+        outline-offset: 2px;
+    }}
+
     /* --- Alertas (st.info, st.warning, st.error, st.success) --- */
     [data-testid="stAlert"] {{
         background: var(--ui-alert-bg) !important;
