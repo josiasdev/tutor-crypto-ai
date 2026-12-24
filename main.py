@@ -6,7 +6,7 @@ from typing import Optional
 
 import requests as http_requests
 from fastapi import Depends, FastAPI, HTTPException
-from fastapi.responses import HTMLResponse, Response, StreamingResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from src.application.dtos import (
@@ -267,6 +267,12 @@ document.addEventListener("DOMContentLoaded", () => {
 </body>
 </html>
 """
+
+
+@app.get("/", include_in_schema=False)
+def raiz():
+    """Redireciona a raiz da API para a documentação Swagger."""
+    return RedirectResponse(url="/docs")
 
 
 @app.get("/docs", include_in_schema=False, response_class=HTMLResponse)
