@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 from pathlib import Path
+from typing import Dict
 
 from langchain_community.document_loaders import PyPDFLoader
 from langchain_text_splitters import RecursiveCharacterTextSplitter
@@ -236,7 +237,7 @@ def criar_banco_vetorial(rebuild: bool = False):
     arquivos_processados = []
     arquivos_ignorados = []
     total_chunks = 0
-    chunks_por_eixo = {}
+    chunks_por_eixo: Dict[str, int] = {}
 
     for key in para_processar:
         info = estado_atual[key]

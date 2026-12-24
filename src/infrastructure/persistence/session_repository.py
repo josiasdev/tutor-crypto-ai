@@ -8,7 +8,7 @@ from typing import List, Dict, Any, Optional
 
 
 class SQLiteChatHistoryRepository:
-    def __init__(self, db_path: str = None):
+    def __init__(self, db_path: Optional[str] = None):
         default_path = os.getenv("SQLITE_DB_PATH", "data/tutor_sessions.db")
         self.db_path = str(db_path or default_path)
         Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)

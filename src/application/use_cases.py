@@ -50,8 +50,10 @@ class ChatTutorUseCase:
         if gerar_rico is not None and getattr(self.rag_service.__class__, "gerar_resposta_com_fontes", None) is not None:
             history = _historico_recente(self.history_repository, session_id)
             result = gerar_rico(pergunta=request.pergunta, nivel=nivel, mode=mode, history=history)
-        else:
+        elif gerar_simples is not None:
             result = gerar_simples(pergunta=request.pergunta, nivel=nivel)
+        else:
+            result = "Servico de IA indisponivel no momento."
 
         if isinstance(result, str):
             answer = result
@@ -74,7 +76,7 @@ class ChatTutorUseCase:
 
         if self.history_repository is not None:
             try:
-                message_id = self.history_repository.save_message(
+                self.history_repository.save_message(
                     session_id=session_id,
                     pergunta=request.pergunta,
                     resposta=answer,
@@ -83,7 +85,6 @@ class ChatTutorUseCase:
                     grounded=grounded,
                     sources=sources,
                 )
-                # message_id is stored; not exposed in response to keep contract simple
             except Exception:
                 # Persistencia de historico nao deve impedir a resposta ao usuario.
                 pass
