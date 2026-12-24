@@ -7,6 +7,7 @@ from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
 from langchain_core.runnables import RunnablePassthrough, RunnableLambda
 
+from src.infrastructure.guardrails import GUARDRAIL_REFUSAL_MESSAGE, avaliar_guardrails
 from src.infrastructure.hybrid_retriever import HybridRetriever, ler_modo_recuperacao
 from src.infrastructure.reranker_service import FlashRankReranker
 
@@ -250,6 +251,13 @@ class TutorRAGService:
         mode: str = "Explicativo",
         history: Optional[List[Dict[str, str]]] = None,
     ) -> Dict[str, Any]:
+        if avaliar_guardrails(pergunta):
+            return {
+                "answer": GUARDRAIL_REFUSAL_MESSAGE,
+                "sources": [],
+                "grounded": False,
+            }
+
         query = self._rewrite_query(pergunta, history)
         relevantes = self._selecionar_contexto(query)
 
@@ -299,6 +307,16 @@ class TutorRAGService:
         emite `meta` com grounded False e um unico token com a recusa
         pedagogica padronizada, sem chamar o LLM.
         """
+        if avaliar_guardrails(pergunta):
+            yield {
+                "type": "meta",
+                "grounded": False,
+                "sources": [],
+                "rewritten_query": pergunta,
+            }
+            yield {"type": "token", "content": GUARDRAIL_REFUSAL_MESSAGE}
+            return
+
         query = self._rewrite_query(pergunta, history)
         relevantes = self._selecionar_contexto(query)
 

@@ -81,7 +81,7 @@ class TestRAGServiceUnit:
         service.score_threshold = 0.25
 
         result = service.gerar_resposta_com_fontes(
-            pergunta="Qual sera o preco do Bitcoin no proximo mes?",
+            pergunta="Qual a diferenca entre UTXO e modelo de contas?",
             nivel="Iniciante",
             mode="Explicativo",
         )
