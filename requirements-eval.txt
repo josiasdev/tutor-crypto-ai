@@ -1,0 +1,3 @@
+# Dependencias opcionais para avaliacao reference-free do RAG (nao usadas em runtime).
+ragas>=0.2.6,<1.0
+datasets>=2.19.0
