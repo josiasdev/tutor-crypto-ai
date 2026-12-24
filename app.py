@@ -1,3 +1,4 @@
+import json
 import uuid
 
 import requests
@@ -19,6 +20,7 @@ st.set_page_config(
 
 API_BASE_URL = "http://localhost:8000"
 API_CHAT_URL = f"{API_BASE_URL}/api/v1/chat"
+API_CHAT_STREAM_URL = f"{API_BASE_URL}/api/v1/chat/stream"
 API_HEALTH_URL = f"{API_BASE_URL}/health"
 API_FEEDBACK_URL = f"{API_BASE_URL}/api/v1/feedback"
 
@@ -60,6 +62,18 @@ def _api_get(url: str, timeout: float = 3.0):
     return None
 
 
+def _load_module_progress(session_id: str) -> dict:
+    """Carrega o progresso dos micro-quizzes por modulo da sessao."""
+    data = _api_get(f"{API_BASE_URL}/api/v1/progress/{session_id}", timeout=4.0)
+    if not data:
+        return {}
+    return {
+        item.get("module_id"): item
+        for item in data.get("modules", [])
+        if item.get("module_id")
+    }
+
+
 def _load_history_from_backend(session_id: str):
     data = _api_get(f"{API_BASE_URL}/api/v1/sessions/{session_id}/messages", timeout=4.0)
     if not data:
@@ -95,6 +109,105 @@ def _clear_backend_session(session_id: str):
         requests.delete(f"{API_BASE_URL}/api/v1/sessions/{session_id}", timeout=4)
     except requests.exceptions.RequestException:
         pass
+
+
+def _load_sessions() -> list:
+    """Lista as conversas salvas no backend (mais recentes primeiro)."""
+    data = _api_get(f"{API_BASE_URL}/api/v1/sessions", timeout=4.0)
+    if not data:
+        return []
+    return data.get("sessions", []) or []
+
+
+def _rename_backend_session(session_id: str, titulo: str) -> bool:
+    try:
+        resp = requests.patch(
+            f"{API_BASE_URL}/api/v1/sessions/{session_id}",
+            json={"title": titulo},
+            timeout=5,
+        )
+        return resp.status_code == 200
+    except requests.exceptions.RequestException:
+        return False
+
+
+def _export_backend_markdown(session_id: str) -> str:
+    try:
+        resp = requests.get(
+            f"{API_BASE_URL}/api/v1/sessions/{session_id}/export", timeout=8
+        )
+        if resp.status_code == 200:
+            return resp.text
+    except requests.exceptions.RequestException:
+        pass
+    return ""
+
+
+def _open_conversation(novo_id: str):
+    """Troca a conversa ativa e carrega o historico dela."""
+    if not novo_id or novo_id == st.session_state.get("session_id"):
+        return
+    st.session_state.session_id = novo_id
+    st.query_params["session_id"] = novo_id
+    st.session_state.messages = _load_history_from_backend(novo_id)
+    st.session_state.history_loaded = True
+    st.session_state.pending_prompt = None
+
+
+def _rename_conversation(session_id: str):
+    titulo = st.session_state.get(f"rename_input_{session_id}", "")
+    if titulo:
+        _rename_backend_session(session_id, titulo)
+
+
+def _delete_conversation(session_id: str):
+    """Exclui a conversa; se for a ativa, abre uma nova."""
+    _clear_backend_session(session_id)
+    if session_id == st.session_state.get("session_id"):
+        st.session_state.session_id = str(uuid.uuid4())
+        st.query_params["session_id"] = st.session_state.session_id
+        st.session_state.messages = []
+        st.session_state.history_loaded = True
+        st.session_state.pending_prompt = None
+
+
+def _stream_from_api(payload: dict, holder: dict):
+    """Consome o endpoint SSE e rende os tokens para st.write_stream.
+
+    Guarda em `holder` os eventos auxiliares (meta, done e error) para uso
+    posterior pelo fluxo principal.
+    """
+    try:
+        with requests.post(API_CHAT_STREAM_URL, json=payload, stream=True, timeout=120) as resp:
+            if resp.status_code != 200:
+                detail = resp.text
+                try:
+                    detail = resp.json().get("detail", detail)
+                except Exception:
+                    pass
+                holder["error"] = f"Erro na API ({resp.status_code}): {detail}"
+                return
+
+            for raw_line in resp.iter_lines(decode_unicode=True):
+                if not raw_line or not raw_line.startswith("data:"):
+                    continue
+                try:
+                    event = json.loads(raw_line[5:].strip())
+                except ValueError:
+                    continue
+                etype = event.get("type")
+                if etype == "meta":
+                    holder["meta"] = event
+                elif etype == "token":
+                    yield event.get("content", "")
+                elif etype == "done":
+                    holder["message_id"] = event.get("message_id")
+                elif etype == "error":
+                    holder["error"] = event.get("message", "Erro desconhecido no stream.")
+    except requests.exceptions.RequestException:
+        holder["error"] = (
+            "Serviço indisponível no momento. Verifique se a API FastAPI está em execução na porta 8000."
+        )
 
 
 def submit_prompt(prompt_text: str):
@@ -156,6 +269,59 @@ with st.sidebar:
         st.session_state.session_id = str(uuid.uuid4())
         st.query_params["session_id"] = st.session_state.session_id
         st.rerun()
+
+    st.markdown('<div class="academic-divider"></div>', unsafe_allow_html=True)
+    st.markdown("### Conversas")
+    conversas = _load_sessions()
+    if not conversas:
+        st.caption("Nenhuma conversa salva ainda. Faça uma pergunta para começar.")
+    for conversa in conversas:
+        sid = conversa.get("session_id", "")
+        titulo = conversa.get("title") or "Conversa sem título"
+        ativa = sid == session_id
+        rotulo = f":material/forum: {titulo}" if ativa else titulo
+        col_titulo, col_menu = st.columns([4, 1])
+        with col_titulo:
+            st.button(
+                rotulo,
+                key=f"abrir_conv_{sid}",
+                width="stretch",
+                help="Abrir esta conversa",
+                type="primary" if ativa else "secondary",
+                on_click=_open_conversation,
+                args=(sid,),
+            )
+        with col_menu:
+            with st.popover("", key=f"menu_conv_{sid}", icon=":material/more_vert:"):
+                st.text_input(
+                    "Renomear",
+                    value=titulo,
+                    key=f"rename_input_{sid}",
+                    max_chars=80,
+                    label_visibility="collapsed",
+                )
+                st.button(
+                    "Salvar título",
+                    key=f"salvar_conv_{sid}",
+                    width="stretch",
+                    on_click=_rename_conversation,
+                    args=(sid,),
+                )
+                st.download_button(
+                    "Exportar Markdown",
+                    data=_export_backend_markdown(sid) or "_Falha ao exportar._",
+                    file_name=f"{titulo[:40]}.md".replace("/", "-"),
+                    mime="text/markdown",
+                    key=f"export_conv_{sid}",
+                    width="stretch",
+                )
+                st.button(
+                    "Excluir",
+                    key=f"excluir_conv_{sid}",
+                    width="stretch",
+                    on_click=_delete_conversation,
+                    args=(sid,),
+                )
 
     st.markdown('<div class="academic-divider"></div>', unsafe_allow_html=True)
     st.markdown("### Navegação")
@@ -277,7 +443,12 @@ def render_sources_and_feedback(msg, idx: int):
                 axis = src.get("axis") or "Eixo não informado"
                 page = src.get("page")
                 page_txt = f", página {page}" if page is not None else ""
-                st.write(f"- {file_name} ({axis}{page_txt})")
+                score = src.get("score")
+                score_txt = f", score {score}" if score is not None else ""
+                st.write(f"- {file_name} ({axis}{page_txt}{score_txt})")
+                excerpt = src.get("excerpt")
+                if excerpt:
+                    st.markdown(f"> {excerpt}")
 
     st.feedback("thumbs", key=f"fb_{idx}", on_change=_on_feedback, args=(msg, idx))
 
@@ -286,7 +457,13 @@ if menu_selecionado == "Sobre o Projeto":
     render_about_page()
 
 elif menu_selecionado == "Trilha de Aprendizagem":
-    render_learning_path_page(on_select_prompt=start_module_study)
+    render_learning_path_page(
+        on_select_prompt=start_module_study,
+        session_id=session_id,
+        api_base_url=API_BASE_URL,
+        progress=_load_module_progress(session_id),
+        nivel=nivel_selecionado,
+    )
 
 else:
     if st.session_state.messages:
@@ -330,36 +507,30 @@ else:
             st.markdown(prompt_to_process)
         st.session_state.messages.append({"role": "user", "content": prompt_to_process})
 
+        payload = {
+            "pergunta": prompt_to_process,
+            "nivel": nivel_selecionado,
+            "mode": mode_api,
+            "session_id": session_id,
+        }
+        holder: dict = {}
         with st.chat_message("assistant"):
-            with st.spinner(f"Consultando a base ({nivel_selecionado}, {modo_selecionado})..."):
-                try:
-                    payload = {
-                        "pergunta": prompt_to_process,
-                        "nivel": nivel_selecionado,
-                        "mode": mode_api,
-                        "session_id": session_id,
-                    }
-                    response = requests.post(API_CHAT_URL, json=payload, timeout=90)
+            try:
+                texto_resposta = st.write_stream(_stream_from_api, payload, holder) or ""
+            except Exception:
+                holder.setdefault("error", "Falha ao receber a resposta em streaming.")
+                texto_resposta = ""
 
-                    if response.status_code == 200:
-                        data = response.json()
-                        texto_resposta = data.get("resposta") or data.get("answer", "")
-                        assistant_msg = {
-                            "role": "assistant",
-                            "content": texto_resposta,
-                            "grounded": data.get("grounded", False),
-                            "sources": data.get("sources", []),
-                            "message_id": None,
-                        }
-                        st.markdown(texto_resposta)
-                        st.session_state.messages.append(assistant_msg)
-                        st.rerun()
-                    else:
-                        detail = response.text
-                        try:
-                            detail = response.json().get("detail", detail)
-                        except Exception:
-                            pass
-                        st.error(f"Erro na API ({response.status_code}): {detail}")
-                except requests.exceptions.RequestException:
-                    st.error("Serviço indisponível no momento. Verifique se a API FastAPI está em execução na porta 8000.")
+            if holder.get("error"):
+                st.error(holder["error"])
+            else:
+                meta = holder.get("meta", {})
+                assistant_msg = {
+                    "role": "assistant",
+                    "content": texto_resposta,
+                    "grounded": bool(meta.get("grounded", False)),
+                    "sources": meta.get("sources", []),
+                    "message_id": holder.get("message_id"),
+                }
+                st.session_state.messages.append(assistant_msg)
+                st.rerun()

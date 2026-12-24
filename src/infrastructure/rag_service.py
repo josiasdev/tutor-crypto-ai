@@ -1,5 +1,5 @@
 import os
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Iterator, Optional
 
 from langchain_ollama import ChatOllama, OllamaEmbeddings
 from langchain_chroma import Chroma
@@ -7,12 +7,21 @@ from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
 from langchain_core.runnables import RunnablePassthrough, RunnableLambda
 
+from src.infrastructure.hybrid_retriever import HybridRetriever, ler_modo_recuperacao
+
 
 REFUSAL_MESSAGE = (
     "Nao encontrei suporte suficiente no acervo documental curado para responder com seguranca. "
     "Tente reformular a pergunta dentro dos eixos de Criptomoedas e Tecnologia Blockchain, "
     "ou escolha um tema da trilha de estudo."
 )
+
+# Perguntas com ate esta quantidade de palavras podem ser dependentes do
+# contexto anterior e candidatas a reescrita como consulta autocontida.
+REWRITE_MAX_WORDS = 8
+
+# Limite do trecho literal (excerpt) citado em cada fonte.
+EXCERPT_LIMIT = 450
 
 
 def formatar_docs(docs) -> str:
@@ -32,6 +41,17 @@ def _safe_page(metadata: dict):
     return page_int + 1 if page_int >= 0 else None
 
 
+def truncar_excerpt(texto: str, limite: int = EXCERPT_LIMIT) -> str:
+    """Trunca o trecho literal de forma limpa, sem cortar no meio da palavra."""
+    normalizado = " ".join((texto or "").split())
+    if len(normalizado) <= limite:
+        return normalizado
+    corte = normalizado[:limite]
+    if " " in corte:
+        corte = corte.rsplit(" ", 1)[0]
+    return corte + "..."
+
+
 def _source_from_doc(doc, score: float = None) -> Dict[str, Any]:
     metadata = doc.metadata or {}
     source_path = metadata.get("source", "")
@@ -49,6 +69,7 @@ def _source_from_doc(doc, score: float = None) -> Dict[str, Any]:
         "page": _safe_page(metadata),
         "axis": axis,
         "score": round(float(score), 4) if score is not None else None,
+        "excerpt": truncar_excerpt(doc.page_content),
     }
 
 
@@ -60,12 +81,18 @@ class TutorRAGService:
         self.embedding_model = os.getenv("EMBEDDING_MODEL", "nomic-embed-text:latest")
         self.top_k = int(os.getenv("RAG_TOP_K", "3"))
         self.score_threshold = float(os.getenv("RAG_SCORE_THRESHOLD", "0.25"))
+        self.retriever_mode = ler_modo_recuperacao()
         self._configurar_chain()
 
     def _configurar_chain(self):
         embeddings = OllamaEmbeddings(model=self.embedding_model, base_url=self.ollama_base_url)
         self.vectorstore = Chroma(persist_directory=self.chroma_path, embedding_function=embeddings)
         self.retriever = self.vectorstore.as_retriever(search_kwargs={"k": self.top_k})
+        self.hybrid_retriever = HybridRetriever(
+            vectorstore=self.vectorstore,
+            vector_search_fn=self._recuperar_com_score,
+            top_k=self.top_k,
+        )
 
         self.llm = ChatOllama(model=self.llm_model, temperature=0.3, base_url=self.ollama_base_url)
 
@@ -104,6 +131,28 @@ class TutorRAGService:
             | StrOutputParser()
         )
 
+        # Chain de geracao usada pelo streaming (prompt | llm, sem parser).
+        self.generation_chain = self.prompt | self.llm
+
+        # Reescrita de consulta (temperatura 0) para perguntas dependentes.
+        self.rewrite_llm = ChatOllama(
+            model=self.llm_model, temperature=0, base_url=self.ollama_base_url
+        )
+        self.rewrite_prompt = ChatPromptTemplate.from_messages([
+            (
+                "system",
+                "Voce reescreve perguntas de um tutor academico de Criptomoedas e Tecnologia Blockchain. "
+                "Reescreva a pergunta atual como uma consulta autocontida, incorporando o assunto "
+                "do historico recente quando a pergunta for curta ou depender dele. "
+                "Responda apenas com a consulta reescrita, sem aspas, sem preambulo e sem explicacao.",
+            ),
+            (
+                "human",
+                "Historico recente da conversa:\n{historico}\n\nPergunta atual: {pergunta}",
+            ),
+        ])
+        self.rewrite_chain = self.rewrite_prompt | self.rewrite_llm | StrOutputParser()
+
     def _recuperar_com_score(self, pergunta: str) -> List[Any]:
         # Preferencia: relevance scores (0..1, maior = melhor)
         try:
@@ -132,8 +181,62 @@ class TutorRAGService:
         relevantes = [(doc, score) for doc, score in docs_scores if score >= self.score_threshold]
         return relevantes
 
-    def gerar_resposta_com_fontes(self, pergunta: str, nivel: str, mode: str = "Explicativo") -> Dict[str, Any]:
-        docs_scores = self._recuperar_com_score(pergunta)
+    def _recuperar(self, pergunta: str) -> List[Any]:
+        """Recupera chunks respeitando o modo RAG_RETRIEVER_MODE."""
+        if self.retriever_mode == "vector":
+            return self._recuperar_com_score(pergunta)
+        return self.hybrid_retriever.search(
+            pergunta, mode=self.retriever_mode, k=self.top_k
+        )
+
+    @staticmethod
+    def _formatar_historico(history: List[Dict[str, str]]) -> str:
+        linhas = []
+        for item in history:
+            pergunta = str(item.get("pergunta", "")).strip()
+            resposta = str(item.get("resposta", "")).strip()
+            if not pergunta:
+                continue
+            if len(resposta) > 300:
+                resposta = resposta[:300] + "..."
+            linhas.append(f"Pergunta: {pergunta}\nResposta: {resposta}")
+        return "\n\n".join(linhas)
+
+    def _rewrite_query(self, pergunta: str, history: Optional[List[Dict[str, str]]] = None) -> str:
+        """Reescreve a pergunta como consulta autocontida quando necessario.
+
+        Pula a chamada extra do LLM quando a reescrita esta desabilitada
+        (RAG_REWRITE_ENABLED), quando nao ha historico recente ou quando a
+        pergunta ja e longa o bastante para ser autocontida.
+        """
+        enabled = os.getenv("RAG_REWRITE_ENABLED", "true").strip().lower() in ("1", "true", "yes", "on")
+        if not enabled or not history:
+            return pergunta
+        if len(str(pergunta).split()) > REWRITE_MAX_WORDS:
+            return pergunta
+        try:
+            historico = self._formatar_historico(history)
+            if not historico:
+                return pergunta
+            rewritten = self.rewrite_chain.invoke({
+                "historico": historico,
+                "pergunta": pergunta,
+            })
+            rewritten = str(rewritten).strip()
+            return rewritten or pergunta
+        except Exception:
+            # Falha na reescrita nao deve impedir a resposta original.
+            return pergunta
+
+    def gerar_resposta_com_fontes(
+        self,
+        pergunta: str,
+        nivel: str,
+        mode: str = "Explicativo",
+        history: Optional[List[Dict[str, str]]] = None,
+    ) -> Dict[str, Any]:
+        query = self._rewrite_query(pergunta, history)
+        docs_scores = self._recuperar(query)
         relevantes = self._filtrar_por_limiar(docs_scores)
 
         if not relevantes:
@@ -147,7 +250,7 @@ class TutorRAGService:
         sources = [_source_from_doc(doc, score) for doc, score in relevantes]
 
         resposta = (self.prompt | self.llm | StrOutputParser()).invoke({
-            "input": pergunta,
+            "input": query,
             "nivel_usuario": nivel,
             "modo_estudo": mode,
             "context": context,
@@ -163,3 +266,57 @@ class TutorRAGService:
         """Compatibilidade: retorna apenas texto."""
         resultado = self.gerar_resposta_com_fontes(pergunta=pergunta, nivel=nivel, mode="Explicativo")
         return resultado["answer"]
+
+    def stream_answer(
+        self,
+        pergunta: str,
+        nivel: str,
+        mode: str = "Explicativo",
+        history: Optional[List[Dict[str, str]]] = None,
+    ) -> Iterator[Dict[str, Any]]:
+        """Gera a resposta em streaming como um gerador de eventos.
+
+        Eventos emitidos:
+        - meta: ancoragem (grounded), fontes e consulta efetivamente usada;
+        - token: fragmentos progressivos do texto gerado pelo LLM.
+
+        O evento `done` (com o message_id) e emitido pelo caso de uso ao
+        final do gerador. Quando nenhum chunk atinge o limiar de relevancia,
+        emite `meta` com grounded False e um unico token com a recusa
+        pedagogica padronizada, sem chamar o LLM.
+        """
+        query = self._rewrite_query(pergunta, history)
+        docs_scores = self._recuperar(query)
+        relevantes = self._filtrar_por_limiar(docs_scores)
+
+        if not relevantes:
+            yield {
+                "type": "meta",
+                "grounded": False,
+                "sources": [],
+                "rewritten_query": query,
+            }
+            yield {"type": "token", "content": REFUSAL_MESSAGE}
+            return
+
+        context = formatar_docs([doc for doc, _ in relevantes])
+        sources = [_source_from_doc(doc, score) for doc, score in relevantes]
+        yield {
+            "type": "meta",
+            "grounded": True,
+            "sources": sources,
+            "rewritten_query": query,
+        }
+
+        # Chain LCEL em modo streaming (token a token).
+        chain = self.generation_chain
+        inputs = {
+            "input": query,
+            "nivel_usuario": nivel,
+            "modo_estudo": mode,
+            "context": context,
+        }
+        for chunk in chain.stream(inputs):
+            text = chunk if isinstance(chunk, str) else getattr(chunk, "content", "")
+            if text:
+                yield {"type": "token", "content": text}

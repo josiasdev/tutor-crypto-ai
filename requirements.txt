@@ -8,3 +8,4 @@ langchain-ollama
 langchain-text-splitters
 langchain-community
 pypdf
+rank-bm25

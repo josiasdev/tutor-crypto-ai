@@ -10,6 +10,9 @@ __pycache__/
 # Banco de dados vetorial (ChromaDB)
 crypto_db/
 
+# Resultados da avaliacao automatica do RAG (gerados pelo script)
+eval_results/
+
 # Arquivos de ambiente
 .env
 
