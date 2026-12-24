@@ -68,16 +68,26 @@ def avaliar_modo(modo: str, casos: list) -> list:
         ttft_ms = None
         grounded = None
         erro = None
+        resposta_partes = []
+        contexts = []
         inicio = time.perf_counter()
         try:
             for evento in service.stream_answer(pergunta=pergunta, nivel=nivel, mode="Explicativo"):
                 if evento.get("type") == "meta":
                     grounded = bool(evento.get("grounded", False))
-                elif evento.get("type") == "token" and ttft_ms is None:
-                    ttft_ms = (time.perf_counter() - inicio) * 1000
+                    contexts = [
+                        str(s.get("excerpt", "")).strip()
+                        for s in (evento.get("sources") or [])
+                        if str(s.get("excerpt", "")).strip()
+                    ]
+                elif evento.get("type") == "token":
+                    if ttft_ms is None:
+                        ttft_ms = (time.perf_counter() - inicio) * 1000
+                    resposta_partes.append(str(evento.get("content", "")))
         except Exception as exc:  # registro e segue para o proximo caso
             erro = f"{exc.__class__.__name__}: {exc}"
         total_ms = (time.perf_counter() - inicio) * 1000
+        answer = "".join(resposta_partes).strip()
 
         linhas.append({
             "mode": modo,
@@ -90,6 +100,10 @@ def avaliar_modo(modo: str, casos: list) -> list:
             "correct": grounded == esperado,
             "ttft_ms": round(ttft_ms, 1) if ttft_ms is not None else "",
             "total_ms": round(total_ms, 1),
+            "answer": answer,
+            "contexts": contexts,
+            "faithfulness": "",
+            "answer_relevancy": "",
             "error": erro or "",
         })
         situacao = "ok" if grounded == esperado else "ERRO"
@@ -101,12 +115,134 @@ def escrever_csv(linhas: list, caminho: Path) -> None:
     colunas = [
         "mode", "id", "category", "level", "question",
         "expected_grounded", "grounded", "correct",
-        "ttft_ms", "total_ms", "error",
+        "ttft_ms", "total_ms", "faithfulness", "answer_relevancy", "contexts_count", "error",
     ]
     with open(caminho, "w", encoding="utf-8", newline="") as arquivo:
-        writer = csv.DictWriter(arquivo, fieldnames=colunas)
+        writer = csv.DictWriter(arquivo, fieldnames=colunas, extrasaction="ignore")
         writer.writeheader()
-        writer.writerows(linhas)
+        for linha in linhas:
+            row = dict(linha)
+            contexts = row.get("contexts") or []
+            row["contexts_count"] = len(contexts) if isinstance(contexts, list) else 0
+            writer.writerow(row)
+
+
+def _media_numerica(valores):
+    nums = []
+    for valor in valores:
+        if valor is None or valor == "":
+            continue
+        try:
+            nums.append(float(valor))
+        except (TypeError, ValueError):
+            continue
+    return statistics.mean(nums) if nums else None
+
+
+def agregar_ragas(linhas: list, modo: str) -> dict:
+    """Agrega metricas Ragas (reference-free) por modo."""
+    do_modo = [linha for linha in linhas if linha["mode"] == modo]
+    faithfulness = _media_numerica([linha.get("faithfulness") for linha in do_modo])
+    answer_relevancy = _media_numerica([linha.get("answer_relevancy") for linha in do_modo])
+    avaliados = sum(
+        1
+        for linha in do_modo
+        if linha.get("faithfulness") not in (None, "") or linha.get("answer_relevancy") not in (None, "")
+    )
+    return {
+        "modo": modo,
+        "faithfulness": faithfulness,
+        "answer_relevancy": answer_relevancy,
+        "avaliados": avaliados,
+    }
+
+
+def avaliar_ragas(linhas: list, modo: str, llm_model: str = None, embedding_model: str = None, base_url: str = None) -> list:
+    """Calcula Faithfulness e Answer Relevancy (reference-free) via Ragas.
+
+    Requer ``ragas`` e ``datasets`` instalados (requirements-eval.txt) e um
+    Ollama local em execucao. Retorna as proprias linhas com as metricas
+    preenchidas (ou vazias quando nao avaliaveis).
+    """
+    do_modo = [linha for linha in linhas if linha["mode"] == modo]
+    elegiveis = [
+        linha for linha in do_modo
+        if str(linha.get("answer", "")).strip()
+    ]
+    if not elegiveis:
+        return linhas
+
+    try:
+        from datasets import Dataset
+        from ragas import evaluate
+        from ragas.metrics import Faithfulness, AnswerRelevancy
+        from ragas.llms import LangchainLLMWrapper
+        from ragas.embeddings import LangchainEmbeddingsWrapper
+        from langchain_ollama import ChatOllama, OllamaEmbeddings
+    except Exception as exc:
+        print(f"[{modo}] Ragas indisponivel: {exc}")
+        return linhas
+
+    base_url = base_url or os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
+    llm_model = llm_model or os.getenv("LLM_MODEL", "llama3.1:8b")
+    embedding_model = embedding_model or os.getenv("EMBEDDING_MODEL", "nomic-embed-text:latest")
+
+    llm = LangchainLLMWrapper(ChatOllama(model=llm_model, temperature=0.0, base_url=base_url))
+    embeddings = LangchainEmbeddingsWrapper(OllamaEmbeddings(model=embedding_model, base_url=base_url))
+    metrics = [Faithfulness(), AnswerRelevancy()]
+
+    # Faithfulness so faz sentido quando ha contextos recuperados (resposta ancorada).
+    com_contexto = [l for l in elegiveis if l.get("grounded") and (l.get("contexts") or [])]
+    sem_contexto = [l for l in elegiveis if l not in com_contexto]
+
+    def _aplicar(dataset_rows, metricas, colunas):
+        if not dataset_rows:
+            return {}
+        data = {k: [row[k] for row in dataset_rows] for k in colunas}
+        ds = Dataset.from_dict(data)
+        resultado = evaluate(dataset=ds, metrics=metricas, llm=llm, embeddings=embeddings)
+        df = resultado.to_pandas()
+        return df
+
+    # Avalia faithfulness + relevancy nos casos com contexto.
+    try:
+        if com_contexto:
+            rows = [
+                {
+                    "user_input": l["question"],
+                    "response": l["answer"],
+                    "retrieved_contexts": l.get("contexts") or [],
+                }
+                for l in com_contexto
+            ]
+            df = _aplicar(rows, metrics, ["user_input", "response", "retrieved_contexts"])
+            for linha, (_, r) in zip(com_contexto, df.iterrows()):
+                if "faithfulness" in r:
+                    linha["faithfulness"] = round(float(r["faithfulness"]), 4) if r["faithfulness"] == r["faithfulness"] else ""
+                if "answer_relevancy" in r:
+                    linha["answer_relevancy"] = round(float(r["answer_relevancy"]), 4) if r["answer_relevancy"] == r["answer_relevancy"] else ""
+    except Exception as exc:
+        print(f"[{modo}] Falha ao calcular Ragas (com contexto): {exc}")
+
+    # Para casos sem contexto (recusas/sem grounding), calcula apenas relevancy.
+    try:
+        if sem_contexto:
+            rows = [
+                {
+                    "user_input": l["question"],
+                    "response": l["answer"],
+                    "retrieved_contexts": l.get("contexts") or [""],
+                }
+                for l in sem_contexto
+            ]
+            df = _aplicar(rows, [AnswerRelevancy()], ["user_input", "response", "retrieved_contexts"])
+            for linha, (_, r) in zip(sem_contexto, df.iterrows()):
+                if "answer_relevancy" in r:
+                    linha["answer_relevancy"] = round(float(r["answer_relevancy"]), 4) if r["answer_relevancy"] == r["answer_relevancy"] else ""
+    except Exception as exc:
+        print(f"[{modo}] Falha ao calcular Answer Relevancy (sem contexto): {exc}")
+
+    return linhas
 
 
 def resumo_modo(linhas: list, modo: str) -> dict:
@@ -140,6 +276,7 @@ def resumo_modo(linhas: list, modo: str) -> dict:
 def escrever_summary(linhas: list, modos: list, dataset: Path, caminho: Path) -> None:
     agora = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     resumos = [resumo_modo(linhas, modo) for modo in modos]
+    ragas_resumos = [agregar_ragas(linhas, modo) for modo in modos]
 
     linhas_md = [
         "# Avaliacao automatica do RAG",
@@ -160,6 +297,21 @@ def escrever_summary(linhas: list, modos: list, dataset: Path, caminho: Path) ->
             f"| {resumo['ttft_medio']:.1f} | {resumo['ttft_mediano']:.1f} "
             f"| {resumo['total_medio']:.1f} | {resumo['erros']} |"
         )
+
+    if any(r["avaliados"] > 0 for r in ragas_resumos):
+        linhas_md += [
+            "",
+            "## Metricas Ragas (reference-free)",
+            "",
+            "| Modo | Casos avaliados | Faithfulness | Answer Relevancy |",
+            "|---|---|---|---|",
+        ]
+        for resumo in ragas_resumos:
+            faith = f"{resumo['faithfulness']:.4f}" if resumo["faithfulness"] is not None else "n/a"
+            relev = f"{resumo['answer_relevancy']:.4f}" if resumo["answer_relevancy"] is not None else "n/a"
+            linhas_md.append(
+                f"| {resumo['modo']} | {resumo['avaliados']} | {faith} | {relev} |"
+            )
 
     if len(resumos) >= 2:
         base, concorrente = resumos[0], resumos[1]
@@ -216,6 +368,17 @@ def main() -> int:
     parser.add_argument("--dataset", default=str(DATASET_PADRAO), help="Caminho do dataset JSON.")
     parser.add_argument("--out", default=str(DIR_SAIDA), help="Diretorio de saida.")
     parser.add_argument("--limit", type=int, default=None, help="Limita o numero de casos (depuracao).")
+    parser.add_argument(
+        "--ragas",
+        action="store_true",
+        help="Calcula metricas reference-free (Faithfulness e Answer Relevancy) via Ragas.",
+    )
+    parser.add_argument(
+        "--ragas-max",
+        type=int,
+        default=None,
+        help="Limita quantos casos por modo sao avaliados pelo Ragas (depuracao).",
+    )
     args = parser.parse_args()
 
     modos = [modo.strip().lower() for modo in args.modes.split(",") if modo.strip()]
@@ -236,7 +399,15 @@ def main() -> int:
     linhas = []
     for modo in modos:
         print(f"--- Avaliando modo: {modo} ---")
-        linhas.extend(avaliar_modo(modo, casos))
+        linhas_modo = avaliar_modo(modo, casos)
+        if args.ragas:
+            linhas_ragas = linhas_modo
+            if args.ragas_max:
+                ids = {linha["id"] for linha in linhas_modo[: args.ragas_max]}
+                linhas_ragas = [linha for linha in linhas_modo if linha["id"] in ids]
+            print(f"[{modo}] Calculando metricas Ragas (reference-free)...")
+            avaliar_ragas(linhas_ragas, modo)
+        linhas.extend(linhas_modo)
 
     dir_saida = Path(args.out)
     dir_saida.mkdir(parents=True, exist_ok=True)

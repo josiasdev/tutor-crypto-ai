@@ -4,7 +4,13 @@ import json
 import re
 from pathlib import Path
 
-from scripts.eval_rag import carregar_dataset, escrever_csv, escrever_summary, resumo_modo
+from scripts.eval_rag import (
+    agregar_ragas,
+    carregar_dataset,
+    escrever_csv,
+    escrever_summary,
+    resumo_modo,
+)
 
 DATASET = Path("tests/eval_dataset.json")
 
@@ -93,3 +99,37 @@ class TestSaidaDoScript:
         assert "| hybrid |" in conteudo_md
         assert "Comparativo vector vs hybrid" in conteudo_md
         assert "CT-05" in conteudo_md  # caso divergente listado
+
+    def test_agregar_ragas_ignora_valores_vazios(self):
+        linhas = self._linhas_sinteticas()
+        # sem metricas preenchidas
+        resumo = agregar_ragas(linhas, "vector")
+        assert resumo["avaliados"] == 0
+        assert resumo["faithfulness"] is None
+        assert resumo["answer_relevancy"] is None
+
+        linhas[0]["faithfulness"] = 0.8
+        linhas[0]["answer_relevancy"] = 0.6
+        linhas[1]["answer_relevancy"] = 0.4
+        resumo = agregar_ragas(linhas, "vector")
+        assert resumo["avaliados"] == 2
+        assert resumo["faithfulness"] == 0.8
+        assert resumo["answer_relevancy"] == 0.5
+
+    def test_csv_e_summary_com_metricas_ragas(self, tmp_path):
+        linhas = self._linhas_sinteticas()
+        linhas[0]["faithfulness"] = 0.9
+        linhas[0]["answer_relevancy"] = 0.7
+        csv_path = tmp_path / "results.csv"
+        summary_path = tmp_path / "summary.md"
+
+        escrever_csv(linhas, csv_path)
+        escrever_summary(linhas, ["vector"], DATASET, summary_path)
+
+        csv_txt = csv_path.read_text(encoding="utf-8")
+        assert "faithfulness" in csv_txt.splitlines()[0]
+        assert "answer_relevancy" in csv_txt.splitlines()[0]
+
+        md = summary_path.read_text(encoding="utf-8")
+        assert "Metricas Ragas (reference-free)" in md
+        assert "Faithfulness" in md
