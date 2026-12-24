@@ -111,6 +111,66 @@ def _clear_backend_session(session_id: str):
         pass
 
 
+def _load_sessions() -> list:
+    """Lista as conversas salvas no backend (mais recentes primeiro)."""
+    data = _api_get(f"{API_BASE_URL}/api/v1/sessions", timeout=4.0)
+    if not data:
+        return []
+    return data.get("sessions", []) or []
+
+
+def _rename_backend_session(session_id: str, titulo: str) -> bool:
+    try:
+        resp = requests.patch(
+            f"{API_BASE_URL}/api/v1/sessions/{session_id}",
+            json={"title": titulo},
+            timeout=5,
+        )
+        return resp.status_code == 200
+    except requests.exceptions.RequestException:
+        return False
+
+
+def _export_backend_markdown(session_id: str) -> str:
+    try:
+        resp = requests.get(
+            f"{API_BASE_URL}/api/v1/sessions/{session_id}/export", timeout=8
+        )
+        if resp.status_code == 200:
+            return resp.text
+    except requests.exceptions.RequestException:
+        pass
+    return ""
+
+
+def _open_conversation(novo_id: str):
+    """Troca a conversa ativa e carrega o historico dela."""
+    if not novo_id or novo_id == st.session_state.get("session_id"):
+        return
+    st.session_state.session_id = novo_id
+    st.query_params["session_id"] = novo_id
+    st.session_state.messages = _load_history_from_backend(novo_id)
+    st.session_state.history_loaded = True
+    st.session_state.pending_prompt = None
+
+
+def _rename_conversation(session_id: str):
+    titulo = st.session_state.get(f"rename_input_{session_id}", "")
+    if titulo:
+        _rename_backend_session(session_id, titulo)
+
+
+def _delete_conversation(session_id: str):
+    """Exclui a conversa; se for a ativa, abre uma nova."""
+    _clear_backend_session(session_id)
+    if session_id == st.session_state.get("session_id"):
+        st.session_state.session_id = str(uuid.uuid4())
+        st.query_params["session_id"] = st.session_state.session_id
+        st.session_state.messages = []
+        st.session_state.history_loaded = True
+        st.session_state.pending_prompt = None
+
+
 def _stream_from_api(payload: dict, holder: dict):
     """Consome o endpoint SSE e rende os tokens para st.write_stream.
 
@@ -209,6 +269,59 @@ with st.sidebar:
         st.session_state.session_id = str(uuid.uuid4())
         st.query_params["session_id"] = st.session_state.session_id
         st.rerun()
+
+    st.markdown('<div class="academic-divider"></div>', unsafe_allow_html=True)
+    st.markdown("### Conversas")
+    conversas = _load_sessions()
+    if not conversas:
+        st.caption("Nenhuma conversa salva ainda. Faça uma pergunta para começar.")
+    for conversa in conversas:
+        sid = conversa.get("session_id", "")
+        titulo = conversa.get("title") or "Conversa sem título"
+        ativa = sid == session_id
+        rotulo = f":material/forum: {titulo}" if ativa else titulo
+        col_titulo, col_menu = st.columns([4, 1])
+        with col_titulo:
+            st.button(
+                rotulo,
+                key=f"abrir_conv_{sid}",
+                width="stretch",
+                help="Abrir esta conversa",
+                type="primary" if ativa else "secondary",
+                on_click=_open_conversation,
+                args=(sid,),
+            )
+        with col_menu:
+            with st.popover("", key=f"menu_conv_{sid}", icon=":material/more_vert:"):
+                st.text_input(
+                    "Renomear",
+                    value=titulo,
+                    key=f"rename_input_{sid}",
+                    max_chars=80,
+                    label_visibility="collapsed",
+                )
+                st.button(
+                    "Salvar título",
+                    key=f"salvar_conv_{sid}",
+                    width="stretch",
+                    on_click=_rename_conversation,
+                    args=(sid,),
+                )
+                st.download_button(
+                    "Exportar Markdown",
+                    data=_export_backend_markdown(sid) or "_Falha ao exportar._",
+                    file_name=f"{titulo[:40]}.md".replace("/", "-"),
+                    mime="text/markdown",
+                    key=f"export_conv_{sid}",
+                    width="stretch",
+                )
+                st.button(
+                    "Excluir",
+                    key=f"excluir_conv_{sid}",
+                    width="stretch",
+                    on_click=_delete_conversation,
+                    args=(sid,),
+                )
 
     st.markdown('<div class="academic-divider"></div>', unsafe_allow_html=True)
     st.markdown("### Navegação")

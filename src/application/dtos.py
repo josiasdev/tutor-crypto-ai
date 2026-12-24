@@ -107,6 +107,30 @@ class SessionHistoryResponse(BaseModel):
     messages: List[SessionMessage] = Field(default_factory=list)
 
 
+class SessionSummary(BaseModel):
+    session_id: str
+    title: str = ""
+    created_at: str = ""
+    updated_at: str = ""
+    message_count: int = 0
+
+
+class SessionListResponse(BaseModel):
+    sessions: List[SessionSummary] = Field(default_factory=list)
+
+
+class SessionRenameRequest(BaseModel):
+    title: str = Field(..., description="Novo titulo da conversa (1 a 80 caracteres)")
+
+    @model_validator(mode="after")
+    def _normalize_title(self):
+        normalizado = " ".join(str(self.title).split())
+        if not normalizado:
+            raise ValueError("O titulo nao pode ficar vazio.")
+        self.title = normalizado[:80]
+        return self
+
+
 class QuizGenerateRequest(BaseModel):
     module_id: str = Field(..., description="Identificador do modulo: modulo_1 a modulo_5")
     level: str = Field(default="Iniciante", description="Nivel: 'Iniciante' ou 'Avancado'")

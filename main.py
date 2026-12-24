@@ -6,7 +6,7 @@ from typing import Optional
 
 import requests as http_requests
 from fastapi import Depends, FastAPI, HTTPException
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
 
 from src.application.dtos import (
@@ -20,6 +20,9 @@ from src.application.dtos import (
     QuizGenerateRequest,
     QuizGenerateResponse,
     SessionHistoryResponse,
+    SessionListResponse,
+    SessionRenameRequest,
+    SessionSummary,
 )
 from src.application.use_cases import ChatTutorUseCase, ChatTutorStreamUseCase
 from src.infrastructure.persistence.session_repository import SQLiteChatHistoryRepository
@@ -102,6 +105,13 @@ async def chat_stream_com_tutor(
     )
 
 
+@app.get("/api/v1/sessions", response_model=SessionListResponse)
+def list_sessions(
+    _token_payload: Optional[dict] = Depends(get_optional_session_token),
+):
+    return {"sessions": history_repository.list_sessions()}
+
+
 @app.get("/api/v1/sessions/{session_id}/messages", response_model=SessionHistoryResponse)
 def get_session_messages(
     session_id: str,
@@ -111,13 +121,75 @@ def get_session_messages(
     return {"session_id": session_id, "messages": messages}
 
 
+@app.patch("/api/v1/sessions/{session_id}", response_model=SessionSummary)
+def rename_session(
+    session_id: str,
+    request: SessionRenameRequest,
+    _token_payload: Optional[dict] = Depends(get_optional_session_token),
+):
+    atualizada = history_repository.rename_session(session_id, request.title)
+    if atualizada is None:
+        raise HTTPException(status_code=404, detail="Conversa nao encontrada.")
+    return atualizada
+
+
+@app.get("/api/v1/sessions/{session_id}/export")
+def export_session_markdown(
+    session_id: str,
+    _token_payload: Optional[dict] = Depends(get_optional_session_token),
+):
+    """Exporta a conversa inteira em Markdown (arquivo .md para download)."""
+    sessao = history_repository.get_session(session_id)
+    titulo = sessao["title"] if sessao else "Conversa"
+    messages = history_repository.get_messages(session_id)
+
+    linhas = [f"# {titulo}", ""]
+    if not messages:
+        linhas.append("_Conversa sem mensagens._")
+    for idx, item in enumerate(messages, start=1):
+        linhas += [
+            f"## {idx}. {item.get('pergunta', '')}",
+            "",
+            item.get("resposta", ""),
+            "",
+        ]
+        fontes = item.get("sources") or []
+        if fontes:
+            linhas.append("Fontes:")
+            for fonte in fontes:
+                nome = fonte.get("file", "Documento")
+                pagina = fonte.get("page")
+                trecho = fonte.get("excerpt")
+                detalhe = f" (pagina {pagina})" if pagina is not None else ""
+                linhas.append(f"- {nome}{detalhe}")
+                if trecho:
+                    linhas.append(f"  > {trecho}")
+            linhas.append("")
+
+    conteudo = "\n".join(linhas).strip() + "\n"
+    nome_arquivo = "conversa.md"
+    if sessao:
+        base = "".join(
+            ch if ch.isalnum() else "-" for ch in sessao["title"].lower()
+        ).strip("-")[:40]
+        if base:
+            nome_arquivo = f"{base}.md"
+    return Response(
+        content=conteudo,
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{nome_arquivo}"'},
+    )
+
+
 @app.delete("/api/v1/sessions/{session_id}")
 def delete_session(
     session_id: str,
     _token_payload: Optional[dict] = Depends(get_optional_session_token),
 ):
-    history_repository.clear_session(session_id)
-    return {"status": "ok", "session_id": session_id, "mensagem": "Sessao removida com sucesso."}
+    removida = history_repository.delete_session(session_id)
+    if not removida:
+        history_repository.clear_session(session_id)
+    return {"status": "ok", "session_id": session_id, "mensagem": "Conversa removida com sucesso."}
 
 
 @app.post("/api/v1/feedback", response_model=FeedbackResponse)
