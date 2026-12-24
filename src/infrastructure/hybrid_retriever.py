@@ -132,6 +132,13 @@ class HybridRetriever:
             results.append((Document(page_content=text, metadata=dict(metadata)), score))
         return results
 
+    def _buscar_vetor(self, query: str, k: int) -> List[Tuple[Document, float]]:
+        """Chama a busca vetorial aceitando implementacoes com ou sem k."""
+        try:
+            return list(self.vector_search_fn(query, k) or [])  # type: ignore[call-arg]
+        except TypeError:
+            return list(self.vector_search_fn(query) or [])
+
     def search(
         self,
         query: str,
@@ -143,7 +150,7 @@ class HybridRetriever:
         mode = mode if mode in VALID_MODES else DEFAULT_MODE
 
         if mode == "vector":
-            return list(self.vector_search_fn(query) or [])
+            return self._buscar_vetor(query, k)[:k]
 
         self._ensure_corpus()
 
@@ -154,7 +161,7 @@ class HybridRetriever:
             ]
 
         # modo hibrido: fusao RRF dos dois rankings
-        vector_results = list(self.vector_search_fn(query) or [])
+        vector_results = self._buscar_vetor(query, k)
         bm25_results = self._bm25_search(query, k * 2)
 
         if not bm25_results:
