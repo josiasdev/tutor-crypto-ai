@@ -7,6 +7,8 @@ from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
 from langchain_core.runnables import RunnablePassthrough, RunnableLambda
 
+from src.infrastructure.hybrid_retriever import HybridRetriever, ler_modo_recuperacao
+
 
 REFUSAL_MESSAGE = (
     "Nao encontrei suporte suficiente no acervo documental curado para responder com seguranca. "
@@ -79,12 +81,18 @@ class TutorRAGService:
         self.embedding_model = os.getenv("EMBEDDING_MODEL", "nomic-embed-text:latest")
         self.top_k = int(os.getenv("RAG_TOP_K", "3"))
         self.score_threshold = float(os.getenv("RAG_SCORE_THRESHOLD", "0.25"))
+        self.retriever_mode = ler_modo_recuperacao()
         self._configurar_chain()
 
     def _configurar_chain(self):
         embeddings = OllamaEmbeddings(model=self.embedding_model, base_url=self.ollama_base_url)
         self.vectorstore = Chroma(persist_directory=self.chroma_path, embedding_function=embeddings)
         self.retriever = self.vectorstore.as_retriever(search_kwargs={"k": self.top_k})
+        self.hybrid_retriever = HybridRetriever(
+            vectorstore=self.vectorstore,
+            vector_search_fn=self._recuperar_com_score,
+            top_k=self.top_k,
+        )
 
         self.llm = ChatOllama(model=self.llm_model, temperature=0.3, base_url=self.ollama_base_url)
 
@@ -173,6 +181,14 @@ class TutorRAGService:
         relevantes = [(doc, score) for doc, score in docs_scores if score >= self.score_threshold]
         return relevantes
 
+    def _recuperar(self, pergunta: str) -> List[Any]:
+        """Recupera chunks respeitando o modo RAG_RETRIEVER_MODE."""
+        if self.retriever_mode == "vector":
+            return self._recuperar_com_score(pergunta)
+        return self.hybrid_retriever.search(
+            pergunta, mode=self.retriever_mode, k=self.top_k
+        )
+
     @staticmethod
     def _formatar_historico(history: List[Dict[str, str]]) -> str:
         linhas = []
@@ -220,7 +236,7 @@ class TutorRAGService:
         history: Optional[List[Dict[str, str]]] = None,
     ) -> Dict[str, Any]:
         query = self._rewrite_query(pergunta, history)
-        docs_scores = self._recuperar_com_score(query)
+        docs_scores = self._recuperar(query)
         relevantes = self._filtrar_por_limiar(docs_scores)
 
         if not relevantes:
@@ -270,7 +286,7 @@ class TutorRAGService:
         pedagogica padronizada, sem chamar o LLM.
         """
         query = self._rewrite_query(pergunta, history)
-        docs_scores = self._recuperar_com_score(query)
+        docs_scores = self._recuperar(query)
         relevantes = self._filtrar_por_limiar(docs_scores)
 
         if not relevantes:
