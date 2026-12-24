@@ -77,3 +77,20 @@ def test_admin_endpoints_protegidos_por_token(monkeypatch, tmp_path):
     # nao deve vazar identificadores de sessao
     assert "sess-" not in text
     assert "s1" not in text.splitlines()[0]  # header only
+    # nao deve conter campos pessoais
+    cabecalho = text.splitlines()[0].lower()
+    for campo in ("nome", "email", "e-mail", "session_id"):
+        assert campo not in cabecalho
+
+
+def test_admin_exige_token_configurado_no_ambiente(monkeypatch, tmp_path):
+    import main
+
+    repo = SQLiteChatHistoryRepository(db_path=str(tmp_path / "admin2.db"))
+    monkeypatch.setattr(main, "history_repository", repo)
+    monkeypatch.delenv("ADMIN_TOKEN", raising=False)
+
+    client = TestClient(main.app)
+    r = client.get("/api/v1/admin/gaps", headers={"X-Admin-Token": "qualquer"})
+    assert r.status_code == 503
+    assert "ADMIN_TOKEN" in r.json().get("detail", "")
