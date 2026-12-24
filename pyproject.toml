@@ -1,0 +1,25 @@
+[tool.ruff]
+target-version = "py310"
+line-length = 120
+extend-exclude = [
+  "crypto_db",
+  "data",
+  "venv",
+  ".venv",
+  "__pycache__",
+  "eval_results",
+]
+
+[tool.ruff.lint]
+select = ["E9", "F"]
+ignore = ["F401"]
+
+[tool.mypy]
+python_version = "3.10"
+files = ["src", "main.py", "app.py"]
+ignore_missing_imports = true
+warn_unused_ignores = false
+warn_redundant_casts = false
+pretty = true
+show_error_codes = true
+explicit_package_bases = true
