@@ -23,6 +23,7 @@ API_CHAT_URL = f"{API_BASE_URL}/api/v1/chat"
 API_CHAT_STREAM_URL = f"{API_BASE_URL}/api/v1/chat/stream"
 API_HEALTH_URL = f"{API_BASE_URL}/health"
 API_FEEDBACK_URL = f"{API_BASE_URL}/api/v1/feedback"
+API_SURVEY_URL = f"{API_BASE_URL}/api/v1/survey"
 
 APP_TITLE = "Tutor IA: Criptomoedas e Tecnologia Blockchain"
 APP_SUBTITLE = "Qual conceito de criptomoedas ou blockchain você quer desmistificar hoje?"
@@ -102,6 +103,16 @@ def _post_feedback(session_id: str, message_id, rating: str):
         return True
     except requests.exceptions.RequestException:
         return False
+
+
+def _post_survey(payload: dict):
+    try:
+        resp = requests.post(API_SURVEY_URL, json=payload, timeout=5)
+        if resp.status_code == 200:
+            return resp.json()
+        return {"status": "error", "message": f"Erro ao registrar avaliação ({resp.status_code})."}
+    except requests.exceptions.RequestException:
+        return {"status": "error", "message": "Não foi possível conectar à API para registrar a avaliação."}
 
 
 def _clear_backend_session(session_id: str):
@@ -274,6 +285,17 @@ with st.sidebar:
         st.query_params["session_id"] = st.session_state.session_id
         st.rerun()
 
+    if st.button(
+        "Encerrar sessão e avaliar",
+        width="stretch",
+        key="encerrar_avaliar",
+        help="Abre o questionário anônimo de avaliação da sessão.",
+    ):
+        st.session_state["show_session_survey"] = True
+
+    if st.session_state.get("show_session_survey"):
+        render_survey_panel("session", session_id, title="Avaliar experiência da sessão")
+
     st.markdown('<div class="academic-divider"></div>', unsafe_allow_html=True)
     st.markdown("### Conversas")
     conversas = _load_sessions()
@@ -402,6 +424,49 @@ theme_type = "dark" if st.session_state.modo_escuro else "light"
 st.markdown(get_styles(theme_type), unsafe_allow_html=True)
 
 # --- AREA PRINCIPAL ---
+def _survey_key(survey_type: str, module_id: str | None, session_id: str) -> str:
+    return f"{survey_type}:{module_id or 'session'}:{session_id}"
+
+
+def render_survey_panel(survey_type: str, session_id: str, module_id: str | None = None, title: str = "Avaliar experiência"):
+    """Formulário Likert anônimo com consentimento LGPD (sem PII)."""
+    key_base = _survey_key(survey_type, module_id, session_id)
+    answered_key = f"survey_answered_{key_base}"
+    if st.session_state.get(answered_key):
+        st.success("Avaliação registrada. Obrigado!")
+        return
+    with st.expander(title, expanded=False):
+        st.caption(
+            "Termo de consentimento (LGPD): participação voluntária e anônima. "
+            "Não coletamos nome, e-mail nem comentários livres. As respostas (notas de 1 a 5) "
+            "serão usadas apenas para avaliação acadêmica do tutor no TCC. Você pode fechar sem responder."
+        )
+        consent = st.checkbox("Li e aceito participar da avaliação anônima.", key=f"consent_{key_base}")
+        st.markdown("**1.** As respostas do tutor foram claras.")
+        clarity = st.radio("Clareza", [1, 2, 3, 4, 5], horizontal=True, index=2, key=f"clarity_{key_base}", label_visibility="collapsed")
+        st.markdown("**2.** O tutor foi fácil de usar.")
+        usability = st.radio("Facilidade de uso", [1, 2, 3, 4, 5], horizontal=True, index=2, key=f"usability_{key_base}", label_visibility="collapsed")
+        st.markdown("**3.** Confio nas respostas e nas fontes apresentadas.")
+        trust = st.radio("Confiança", [1, 2, 3, 4, 5], horizontal=True, index=2, key=f"trust_{key_base}", label_visibility="collapsed")
+        if st.button("Enviar avaliação", key=f"send_survey_{key_base}", type="primary", disabled=not consent):
+            payload = {
+                "consent_accepted": bool(consent),
+                "survey_type": survey_type,
+                "module_id": module_id,
+                "clarity_score": int(clarity),
+                "usability_score": int(usability),
+                "trust_score": int(trust),
+                "session_id": session_id,
+            }
+            result = _post_survey(payload)
+            if result.get("status") in ("ok", "already_answered"):
+                st.session_state[answered_key] = True
+                st.success(result.get("message") or "Avaliação registrada. Obrigado!")
+                st.rerun()
+            else:
+                st.error(result.get("message") or "Não foi possível registrar a avaliação.")
+
+
 def render_full_header():
     """Cabecalho completo exibido apenas no estado inicial do Tutor."""
     st.markdown(
@@ -477,13 +542,29 @@ def render_sources_and_feedback(msg, idx: int):
 
 
 if menu_selecionado == "Trilha de Aprendizagem":
+    progresso_atual = _load_module_progress(session_id)
     render_learning_path_page(
         on_select_prompt=start_module_study,
         session_id=session_id,
         api_base_url=API_BASE_URL,
-        progress=_load_module_progress(session_id),
+        progress=progresso_atual,
         nivel=nivel_selecionado,
     )
+    concluidos = [m for m, v in (progresso_atual or {}).items() if v.get("completed")]
+    if concluidos:
+        st.markdown('<div class="academic-divider"></div>', unsafe_allow_html=True)
+        modulo_alvo = st.selectbox(
+            "Módulo concluído para avaliar",
+            concluidos,
+            key="survey_module_target",
+            help="Ao concluir um módulo, você pode registrar uma avaliação anônima.",
+        )
+        render_survey_panel(
+            "module",
+            session_id,
+            module_id=modulo_alvo,
+            title="Avaliar experiência do módulo",
+        )
 
 else:
     if st.session_state.messages:

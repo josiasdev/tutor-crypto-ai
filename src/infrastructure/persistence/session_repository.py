@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import sqlite3
@@ -71,6 +72,22 @@ class SQLiteChatHistoryRepository:
                 )
                 """
             )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS survey_responses (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    created_at TEXT NOT NULL,
+                    survey_type TEXT NOT NULL,
+                    module_id TEXT,
+                    consent_accepted INTEGER NOT NULL,
+                    clarity_score INTEGER NOT NULL,
+                    usability_score INTEGER NOT NULL,
+                    trust_score INTEGER NOT NULL,
+                    sus_score REAL,
+                    session_ref TEXT
+                )
+                """
+            )
             # Migracoes defensivas para metricas de latencia (nao quebra bases antigas).
             for col_def in ("ttft_ms REAL", "total_ms REAL"):
                 try:
@@ -78,6 +95,7 @@ class SQLiteChatHistoryRepository:
                 except sqlite3.OperationalError:
                     pass
             conn.execute("CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id, id)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_survey_ref ON survey_responses(session_ref, survey_type, module_id)")
             conn.commit()
 
     @staticmethod
@@ -357,6 +375,64 @@ class SQLiteChatHistoryRepository:
             }
             for row in rows
         ]
+
+    @staticmethod
+    def _survey_session_ref(session_id: Optional[str]) -> Optional[str]:
+        """Gera referencia opaca da sessao (hash) para deduplicacao sem armazenar o ID real."""
+        if not session_id:
+            return None
+        digest = hashlib.sha256(str(session_id).encode("utf-8")).hexdigest()
+        return digest[:24]
+
+    def survey_already_answered(self, session_ref: Optional[str], survey_type: str, module_id: Optional[str] = None) -> bool:
+        if not session_ref:
+            return False
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT 1 FROM survey_responses
+                WHERE session_ref = ? AND survey_type = ? AND COALESCE(module_id, '') = COALESCE(?, '')
+                LIMIT 1
+                """,
+                (session_ref, survey_type, module_id),
+            ).fetchone()
+        return row is not None
+
+    def save_survey_response(
+        self,
+        *,
+        survey_type: str,
+        module_id: Optional[str],
+        consent_accepted: bool,
+        clarity_score: int,
+        usability_score: int,
+        trust_score: int,
+        sus_score: Optional[float] = None,
+        session_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        created_at = datetime.now(timezone.utc).isoformat()
+        session_ref = self._survey_session_ref(session_id)
+        with self._connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO survey_responses
+                    (created_at, survey_type, module_id, consent_accepted, clarity_score, usability_score, trust_score, sus_score, session_ref)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    created_at,
+                    survey_type,
+                    module_id,
+                    1 if consent_accepted else 0,
+                    int(clarity_score),
+                    int(usability_score),
+                    int(trust_score),
+                    sus_score,
+                    session_ref,
+                ),
+            )
+            conn.commit()
+            return {"id": int(cur.lastrowid), "created_at": created_at, "survey_type": survey_type}
 
     def get_gap_report(self, limit: int = 20) -> List[Dict[str, Any]]:
         """Top perguntas sem ancoragem (grounded=False) para identificar lacunas do acervo."""
