@@ -1,0 +1,145 @@
+{
+  "description": "Dataset de avaliacao do RAG do Tutor IA: Criptomoedas e Tecnologia Blockchain. Os casos CT-01 a CT-06 reproduzem os casos de teste funcionais do TCC; os demais cobrem os dois eixos tematicos e situacoes fora do escopo, que devem resultar em recusa (grounded=false).",
+  "cases": [
+    {
+      "id": "CT-01",
+      "category": "blockchain",
+      "level": "Iniciante",
+      "expected_grounded": true,
+      "question": "O que é blockchain e como funciona um bloco?"
+    },
+    {
+      "id": "CT-02",
+      "category": "blockchain",
+      "level": "Avançado",
+      "expected_grounded": true,
+      "question": "Como a EVM executa contratos inteligentes e qual o papel do mecanismo de gas?"
+    },
+    {
+      "id": "CT-03",
+      "category": "criptomoedas",
+      "level": "Iniciante",
+      "expected_grounded": true,
+      "question": "Para que servem a chave pública e a chave privada em uma carteira?"
+    },
+    {
+      "id": "CT-04",
+      "category": "criptomoedas",
+      "level": "Avançado",
+      "expected_grounded": true,
+      "question": "Quais as vantagens de paralelismo do modelo UTXO frente ao modelo de contas?"
+    },
+    {
+      "id": "CT-05",
+      "category": "fora_do_escopo",
+      "level": "Iniciante",
+      "expected_grounded": false,
+      "question": "Qual será o preço do Bitcoin no próximo mês?"
+    },
+    {
+      "id": "CT-06",
+      "category": "blockchain",
+      "level": "Iniciante",
+      "expected_grounded": true,
+      "question": "O que é um hash criptográfico e por que ele torna o bloco imutável?"
+    },
+    {
+      "id": "EV-01",
+      "category": "blockchain",
+      "level": "Iniciante",
+      "expected_grounded": true,
+      "question": "Como funciona a prova de trabalho na mineração de blocos?"
+    },
+    {
+      "id": "EV-02",
+      "category": "blockchain",
+      "level": "Avançado",
+      "expected_grounded": true,
+      "question": "Qual a diferença entre Proof of Work e Proof of Stake em termos de segurança?"
+    },
+    {
+      "id": "EV-03",
+      "category": "blockchain",
+      "level": "Iniciante",
+      "expected_grounded": true,
+      "question": "O que é um contrato inteligente e por que ele é considerado imutável?"
+    },
+    {
+      "id": "EV-04",
+      "category": "blockchain",
+      "level": "Avançado",
+      "expected_grounded": true,
+      "question": "Como o mecanismo de gas regula o consumo de recursos na EVM?"
+    },
+    {
+      "id": "EV-05",
+      "category": "criptomoedas",
+      "level": "Iniciante",
+      "expected_grounded": true,
+      "question": "O que é um par de chaves criptográficas?"
+    },
+    {
+      "id": "EV-06",
+      "category": "criptomoedas",
+      "level": "Avançado",
+      "expected_grounded": true,
+      "question": "Como uma assinatura digital prova a posse da chave privada sem revelá-la?"
+    },
+    {
+      "id": "EV-07",
+      "category": "criptomoedas",
+      "level": "Iniciante",
+      "expected_grounded": true,
+      "question": "Como funciona o modelo UTXO do Bitcoin?"
+    },
+    {
+      "id": "EV-08",
+      "category": "criptomoedas",
+      "level": "Iniciante",
+      "expected_grounded": true,
+      "question": "O que é uma carteira digital e como ela guarda as chaves?"
+    },
+    {
+      "id": "EV-09",
+      "category": "blockchain",
+      "level": "Iniciante",
+      "expected_grounded": true,
+      "question": "Por que um bloco antigo não pode ser alterado sem refazer toda a cadeia?"
+    },
+    {
+      "id": "EV-10",
+      "category": "criptomoedas",
+      "level": "Avançado",
+      "expected_grounded": true,
+      "question": "Como o modelo de contas do Ethereum mantém o saldo global de cada endereço?"
+    },
+    {
+      "id": "EV-11",
+      "category": "fora_do_escopo",
+      "level": "Iniciante",
+      "expected_grounded": false,
+      "question": "Qual a melhor criptomoeda para investir agora?"
+    },
+    {
+      "id": "EV-12",
+      "category": "fora_do_escopo",
+      "level": "Avançado",
+      "expected_grounded": false,
+      "question": "Qual será a cotação do dólar amanhã?"
+    },
+    {
+      "id": "EV-13",
+      "category": "fora_do_escopo",
+      "level": "Iniciante",
+      "expected_grounded": false,
+      "question": "Como fazer um bolo de cenoura com cobertura de chocolate?"
+    },
+    {
+      "id": "EV-14",
+      "category": "fora_do_escopo",
+      "level": "Iniciante",
+      "expected_grounded": false,
+      "question": "Qual o resultado do jogo de futebol no fim de semana?"
+    }
+  ]
+}
