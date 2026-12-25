@@ -33,11 +33,15 @@ O sistema adapta dinamicamente a profundidade pedagógica das explicações (ent
 ## Funcionalidades Principais
 
 - **Ensino Adaptativo (Scaffolding Cognitivo):** O prompt de sistema ajusta o vocabulário e a densidade conceitual conforme o nível selecionado pelo estudante (analogias cotidianas no perfil Iniciante versus formalismo criptográfico e arquitetural no perfil Avançado) e o modo de estudo escolhido (Explicação Direta ou Modo Socrático, que encerra com uma pergunta reflexiva).
-- **Base de Conhecimento Curada (RAG) com limiar de relevância:** Recuperação semântica com escore de relevância (`RAG_TOP_K` por padrão 3 e `RAG_SCORE_THRESHOLD` configurável) restrita a materiais técnicos e acadêmicos em português do Brasil. Quando nenhum trecho atinge o limiar, o sistema devolve uma recusa pedagógica determinística sem consultar o LLM, mitigando alucinações factuais. Cada resposta retorna `grounded` e a lista `sources` (arquivo, eixo, página e escore). O corpus completo é auditável no Google Drive (veja a seção [Base Documental](#base-documental-corpus-rag)).
-- **Backend Desacoplado:** API REST construída com FastAPI, separando regras de negócio, persistência de histórico (SQLite) e serviços de inferência, com autenticação JWT leve opcional para controle de sessão.
-- **Histórico e Feedback de Sessão:** Persistência leve em SQLite por `session_id`, com endpoints para carregar/limpar o histórico e registrar avaliação simples (`util` / `nao_util`) das respostas.
-- **Interface Web Iterativa:** Frontend em Streamlit com navegação lateral (Tutor, Trilha de Aprendizagem, Sobre o Projeto), seleção de nível e modo, trilha de estudo com atalhos por eixo, indicador de ancoragem documental, fontes consultadas, feedback por resposta, tema claro/escuro nativo com tom azul e textos em português do Brasil.
-- **Privacidade e Execução Local:** Inferência local via Ollama utilizando Llama 3.1 (8B) e Nomic Embed Text, sem envio de dados acadêmicos para APIs proprietárias externas.
+- **Base de Conhecimento Curada (RAG) com limiar de relevância:** Recuperação semântica/lexical (modo híbrido) com reranking local em CPU (FlashRank), restrita a materiais técnicos e acadêmicos em português do Brasil. O pipeline recupera candidatos (`RAG_RETRIEVAL_K`) e envia ao LLM os melhores (`RAG_TOP_K`), com recusa determinística quando nenhum trecho atinge o limiar (`RAG_SCORE_THRESHOLD`). Cada resposta retorna `grounded` e `sources` (arquivo, eixo, página e trecho). O corpus completo é auditável no Google Drive (veja a seção [Base Documental](#base-documental-corpus-rag)).
+- **Guardrails de Segurança:** Camada determinística antes do LLM para bloquear tentativas de injeção de prompt/vazamento de instruções internas e pedidos de recomendação/previsão financeira disfarçados, sem expor o prompt do sistema.
+- **Backend Desacoplado:** API REST construída com FastAPI, separando regras de negócio, persistência (SQLite) e serviços de inferência, com autenticação JWT leve opcional para controle de sessão e streaming SSE no chat.
+- **Histórico, Sessões e Feedback:** Persistência leve em SQLite por `session_id`, com listagem/renomeação/exportação em Markdown/remoção de conversas e avaliação simples (`util` / `nao_util`) das respostas.
+- **Trilha, Quiz e Progresso:** Trilha de aprendizagem com módulos, geração/correção de quiz e registro de progresso por sessão.
+- **Avaliação Pós-Uso (LGPD):** Questionário anônimo SUS/Likert (1-5) com consentimento explícito, sem coleta de nome/e-mail; painel administrativo protegido por `ADMIN_TOKEN` com métricas de lacunas (`grounded=False`), feedback por nível, latência média e exportação CSV anonimizada.
+- **Interface Web Iterativa:** Frontend em Streamlit com navegação (Tutor e Trilha de Aprendizagem), seleção de nível/modo, fontes consultadas, feedback por resposta, tema claro/escuro e textos em português do Brasil.
+- **Privacidade e Execução Local:** Inferência local via Ollama (LLM e embeddings), sem envio de dados acadêmicos para APIs proprietárias externas.
+- **CI e Qualidade:** GitHub Actions em pull requests com `ruff`, `mypy`, `pytest -m "not integration"` e varredura de segredos (Gitleaks).
 
 ---
 
@@ -125,7 +129,7 @@ pip install -r requirements.txt
 cp .env.example .env
 ```
 
-Variáveis principais (ver `.env.example`): `API_BASE_URL`, `OLLAMA_BASE_URL`, `LLM_MODEL`, `EMBEDDING_MODEL`, `RAG_TOP_K`, `RAG_SCORE_THRESHOLD`, `SQLITE_DB_PATH`, `JWT_SECRET_KEY`.
+Variáveis principais (ver `.env.example`): `API_BASE_URL`, `OLLAMA_BASE_URL`, `LLM_MODEL`, `EMBEDDING_MODEL`, `RAG_TOP_K`, `RAG_RETRIEVAL_K`, `RAG_SCORE_THRESHOLD`, `RAG_RETRIEVER_MODE`, `RAG_REWRITE_ENABLED`, `SQLITE_DB_PATH`, `JWT_SECRET_KEY`, `ADMIN_TOKEN` (somente ambiente; obrigatório para o painel admin).
 
 ### 2. Construir a Base de Conhecimento
 
@@ -134,7 +138,7 @@ Baixe a pasta `Corpus_RAG_Tutor_Blockchain_Criptomoedas_PTBR` do Google Drive (l
 ```bash
 python src/infrastructure/document_loaders/ingest_data.py --rebuild
 ```
-O carregamento é recursivo, então as subpastas `01_Tecnologia_Blockchain/` e `02_Criptomoedas/` são lidas automaticamente, cada chunk preserva os metadados `source`, `page` e `axis`, e arquivos corrompidos ou sem texto selecionável são ignorados com aviso. O parâmetro `--rebuild` apaga a pasta `crypto_db/` antes de indexar, evitando duplicação de chunks na reindexação. Ao final, o script imprime um resumo com arquivos processados, chunks gerados por eixo e o caminho persistido.
+O carregamento é recursivo, então as subpastas `01_Tecnologia_Blockchain/` e `02_Criptomoedas/` são lidas automaticamente, cada chunk preserva os metadados `source`, `page` e `axis`, e arquivos corrompidos ou sem texto selecionável são ignorados com aviso. A ingestão é incremental por hash SHA-256 (manifesto em `data/ingest_manifest.json`): arquivos novos/modificados/removidos são reindexados de forma seletiva. O parâmetro `--rebuild` apaga a pasta `crypto_db/` antes de indexar quando for necessária reindexação completa. Ao final, o script imprime um resumo com arquivos processados, chunks gerados por eixo e o caminho persistido.
 
 ### 3. Rodar a Aplicação
 
@@ -161,24 +165,48 @@ streamlit run app.py
 | Método | Rota | Descrição |
 | --- | --- | --- |
 | POST | `/api/v1/chat` | Pergunta e resposta com `grounded`, `sources` e `session_id` |
+| POST | `/api/v1/chat/stream` | Chat em streaming (SSE: `meta`, `token`, `done`, `error`) |
+| GET | `/api/v1/sessions` | Lista conversas salvas |
 | GET | `/api/v1/sessions/{session_id}/messages` | Histórico da sessão |
-| DELETE | `/api/v1/sessions/{session_id}` | Limpa a sessão |
+| PATCH | `/api/v1/sessions/{session_id}` | Renomeia conversa |
+| GET | `/api/v1/sessions/{session_id}/export` | Exporta conversa em Markdown |
+| DELETE | `/api/v1/sessions/{session_id}` | Remove conversa |
 | POST | `/api/v1/feedback` | Registra avaliação (`util` / `nao_util`) |
+| POST | `/api/v1/quiz/generate` | Gera pergunta de quiz por módulo/nível |
+| POST | `/api/v1/quiz/answer` | Corrige resposta do quiz e atualiza progresso |
+| GET | `/api/v1/progress/{session_id}` | Consulta progresso da trilha |
+| POST | `/api/v1/survey` | Registra questionário pós-uso anônimo (Likert/LGPD) |
+| GET | `/api/v1/admin/gaps` | Painel de lacunas/métricas (requer `X-Admin-Token`) |
+| GET | `/api/v1/admin/gaps/export` | Exporta CSV anonimizado (requer `X-Admin-Token`) |
 | POST | `/api/v1/auth/token` | Gera token JWT leve de sessão (opcional) |
 | GET | `/health` | Status da API, base vetorial e conectividade com o Ollama |
 
 ---
 
-## Testes
+## Testes e qualidade
 
-A suíte é dividida em testes unitários (não exigem Ollama nem API ativa) e testes de integração (exigem API e Ollama rodando):
+A suíte é dividida em testes unitários (não exigem Ollama nem API ativa) e testes de integração (exigem API e Ollama rodando). O CI do GitHub Actions executa lint, checagem de tipos, testes sem integração e varredura de segredos em pull requests.
 
 ```bash
+# Dependências de desenvolvimento
+pip install -r requirements-dev.txt
+
+# Lint e tipos
+ruff check .
+mypy .
+
 # Testes unitários
 pytest -m "not integration"
 
 # Testes de integração (CT-01 a CT-06, com Ollama e API ativos)
 pytest -m integration
+```
+
+Avaliação do RAG (opcional, requer Ollama e base vetorial):
+
+```bash
+python scripts/eval_rag.py
+python scripts/eval_rag.py --ragas  # requer requirements-eval.txt
 ```
 
 ---
